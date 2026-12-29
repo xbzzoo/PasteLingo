@@ -2788,6 +2788,7 @@ dependencies = [
  "clipboard-rs",
  "core-foundation 0.10.1",
  "core-graphics",
+ "futures-util",
  "image",
  "log",
  "objc2",

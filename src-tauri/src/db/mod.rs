@@ -42,7 +42,7 @@ const NO_IMAGES: &str = " AND kind <> 'image'";
 
 /// 存在 `PRAGMA user_version` 里。编号接着 MiniPaste 往下排：v2 是它最后的格式，
 /// 所以 MiniPaste 的数据目录可以直接拿来用。v3 的译文挂在剪贴板记录上，v4 起翻译记录独立。
-const SCHEMA_VERSION: i64 = 4;
+const SCHEMA_VERSION: i64 = 5;
 
 const CREATE_ITEMS: &str = "
 CREATE TABLE items (
@@ -330,6 +330,8 @@ impl Db {
         images_dir: PathBuf,
         db_path: Option<PathBuf>,
     ) -> anyhow::Result<Self> {
+        // 译文靠外键跟着记录一起删
+        conn.pragma_update(None, "foreign_keys", true)?;
         migrate(&mut conn)?;
         Ok(Self {
             conn: Mutex::new(conn),
@@ -655,9 +657,15 @@ fn migrate(conn: &mut Connection) -> anyhow::Result<()> {
     if version == 3 {
         tx.execute_batch("ALTER TABLE translations RENAME TO translations_v3;")?;
     }
-    tx.execute_batch(translations::CREATE)?;
+    if version != 4 {
+        tx.execute_batch(translations::CREATE)?;
+    }
+    tx.execute_batch(translations::CREATE_RESULTS)?;
     if version == 3 {
         tx.execute_batch(translations::UPGRADE_FROM_V3)?;
+    }
+    if version == 4 {
+        tx.execute_batch(translations::UPGRADE_FROM_V4)?;
     }
     tx.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};"))?;
     tx.commit()?;
@@ -672,7 +680,7 @@ fn remove_file_quietly(path: &Path) {
     }
 }
 
-pub use translations::TranslationView;
+pub use translations::{Saved, TranslationView};
 
 pub fn now_ms() -> i64 {
     SystemTime::now()
@@ -1159,7 +1167,48 @@ mod tests {
         );
         // 搬过来的译文能直接复用
         let again = db.record_translation("captured", "zh-Hans", 10).unwrap();
-        assert_eq!(again.saved, Some(("a".to_owned(), "译文".to_owned())));
+        assert_eq!(again.saved.len(), 1);
+        assert_eq!(again.saved[0].text, "译文");
+    }
+
+    #[test]
+    fn upgrades_v4_by_moving_results_out_of_the_record() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(CREATE_ITEMS).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE translations (
+                 id TEXT PRIMARY KEY, hash TEXT NOT NULL, target TEXT NOT NULL,
+                 original TEXT NOT NULL, engine TEXT, translated TEXT,
+                 created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE (hash, target)
+             );
+             CREATE INDEX idx_translations_recent ON translations (updated_at, id);
+             INSERT INTO translations VALUES
+                 ('1', 'h1', 'en', '甲', 'glm:glm-4.7-flash', 'A', 1, 3),
+                 ('2', 'h2', 'en', '乙', 'microsoft', 'B', 1, 2),
+                 ('3', 'h3', 'en', '丙', NULL, NULL, 1, 1);
+             PRAGMA user_version = 4;",
+        )
+        .unwrap();
+        let db = Db::with_connection(conn, temp_dir(), None).unwrap();
+        let list = db.list_translations(0, None, None, 10).unwrap();
+        let texts: Vec<_> = list.iter().map(|t| t.translated.as_deref()).collect();
+        assert_eq!(texts, [Some("A"), Some("B"), None]);
+        let engines: Vec<(String, String)> = db
+            .conn()
+            .prepare("SELECT engine, source FROM translation_results ORDER BY translation_id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let pair = |a: &str, b: &str| (a.to_owned(), b.to_owned());
+        assert_eq!(
+            engines,
+            [
+                pair("glm", "glm:glm-4.7-flash"),
+                pair("microsoft", "microsoft")
+            ]
+        );
     }
 
     #[test]

@@ -34,6 +34,8 @@ export interface Translation {
   original: string;
   /** 还没翻成时为 null */
   translated: string | null;
+  /** 有几份译文，translated 是其中第一份 */
+  results: number;
   charCount: number;
   updatedAt: number;
 }
@@ -144,15 +146,29 @@ export interface Session {
   /** 目标语言，null 为自动 */
   target: string | null;
   original: string;
-  translated: string;
-  engine: string;
+  /** 每个翻译服务一份 */
+  outputs: Output[];
   error: string;
   needsScreenAccess: boolean;
+}
+
+/** 与 Rust `session::Output` 对应 */
+export interface Output {
+  id: string;
+  name: string;
+  status: "translating" | "done" | "failed";
+  /** 翻译中时是已经翻出来的部分 */
+  text: string;
+  error: string;
   needsKey: boolean;
+  needsLanguages: boolean;
 }
 
 export const getSession = () => invoke<Session>("get_session");
 export const translateAgain = () => invoke<void>("translate_again");
+/** 重试一个翻译服务 */
+export const retryTranslation = (id: string) =>
+  invoke<void>("retry_translation", { id });
 /** 换目标语言并记住。不是输入框的内容会自动重翻 */
 export const setTarget = (target: string | null) =>
   invoke<void>("set_target", { target });
@@ -169,32 +185,37 @@ export const resizePopup = (height: number) =>
   invoke<void>("resize_popup", { height });
 export const openScreenAccessSettings = () =>
   invoke<void>("open_screen_access_settings");
+export const openLanguageSettings = () =>
+  invoke<void>("open_language_settings");
 
-/** 与 Rust `commands::TranslatorInfo` 对应 */
-export interface TranslatorInfo {
-  current: string;
-  engines: {
-    id: string;
-    name: string;
-    description: string;
-    needsKey: boolean;
-    hasKey: boolean;
-    /** 当前模型名，不能换模型时为 null */
-    model: string | null;
-    /** 可选的模型 */
-    models: { id: string; note: string }[];
-  }[];
+/** 与 Rust `commands::EngineInfo` 对应 */
+export interface Engine {
+  id: string;
+  name: string;
+  description: string;
+  selected: boolean;
+  /** 大模型翻译，否则是普通翻译 */
+  isLlm: boolean;
+  /** 在本机翻译，语言包在系统设置里下载 */
+  isLocal: boolean;
+  needsKey: boolean;
+  hasKey: boolean;
+  /** 当前模型名，不能换模型时为 null */
+  model: string | null;
+  /** 可选的模型 */
+  models: { id: string; note: string }[];
 }
 
 export const openTranslatorSettings = () =>
   invoke<void>("open_translator_settings");
-export const getTranslators = () => invoke<TranslatorInfo>("get_translators");
+export const getTranslators = () => invoke<Engine[]>("get_translators");
 /**
- * key 为空表示沿用已存的，model 为空表示用默认的。
+ * 选用这几个。key 为空表示沿用已存的，model 为空表示用默认的。
  * 有变化会先验证，不能用时 reject，错误信息可直接展示
  */
-export const saveTranslator = (id: string, key: string, model: string) =>
-  invoke<void>("save_translator", { id, key, model });
+export const saveTranslators = (
+  choices: { id: string; key: string; model: string }[],
+) => invoke<void>("save_translators", { choices });
 export const deleteTranslatorKey = (id: string) =>
   invoke<void>("delete_translator_key", { id });
 export const openKeyPage = (id: string) =>

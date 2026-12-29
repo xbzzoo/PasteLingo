@@ -6,9 +6,12 @@ import {
   EVENTS,
   getSession,
   hidePopup,
+  openLanguageSettings,
   openScreenAccessSettings,
   openTranslatorSettings,
+  type Output,
   resizePopup,
+  retryTranslation,
   setTarget,
   type Session,
   translateAgain,
@@ -44,13 +47,10 @@ export function Popup() {
     return () => observer.disconnect();
   }, []);
 
-  /** 主要结果：有译文是译文，只取字时是原文 */
+  /** 回车复制的内容：排在最前的译文，只取字时是原文 */
+  const main = session?.outputs.find(({ status }) => status === "done");
   const result =
-    session?.phase === "translated"
-      ? session.translated
-      : session?.phase === "recognized"
-        ? session.original
-        : "";
+    main?.text ?? (session?.phase === "recognized" ? session.original : "");
 
   const editable = session?.editable ?? false;
   /** 当前译文就是输入框里这段文字的译文 */
@@ -134,7 +134,7 @@ export function Popup() {
       {session ? (
         <Content
           session={session}
-          result={result}
+          main={main}
           onChangeTarget={(target) => {
             inputRef.current?.focus();
             void changeTarget(target);
@@ -147,12 +147,14 @@ export function Popup() {
 
 function Content(props: {
   session: Session;
-  result: string;
+  /** 回车会复制的那份译文 */
+  main: Output | undefined;
   onChangeTarget: (target: string | null) => void;
 }) {
-  const { session, result, onChangeTarget } = props;
-  const { phase } = session;
-  const busy = phase === "recognizing" || phase === "translating";
+  const { session, main, onChangeTarget } = props;
+  const { phase, outputs } = session;
+  /** 只有一个翻译服务时，名字和按钮直接放在最上面一行 */
+  const only = outputs.length === 1 ? outputs[0] : undefined;
 
   return (
     <>
@@ -177,20 +179,25 @@ function Content(props: {
             翻译
           </button>
         ) : null}
-        {phase === "translated" ? (
-          <button
-            type="button"
-            className="btn primary"
-            onClick={() => void copyAndClose(result)}
-          >
-            复制译文
-          </button>
-        ) : null}
+        {only?.status === "done" ? <CopyButton output={only} primary /> : null}
       </header>
 
-      {busy ? <div className="popup-progress" /> : null}
-      {phase === "translated" || (phase === "translating" && session.translated) ? (
-        <p className="popup-result">{session.translated}</p>
+      {phase === "recognizing" ? <div className="popup-progress" /> : null}
+      {only ? <OutputBody output={only} /> : null}
+      {outputs.length > 1 ? (
+        <div className="popup-outputs">
+          {outputs.map((output) => (
+            <section key={output.id} className="popup-output">
+              <header className="popup-head">
+                <span className="popup-title">{output.name}</span>
+                {output.status === "done" ? (
+                  <CopyButton output={output} primary={output === main} />
+                ) : null}
+              </header>
+              <OutputBody output={output} />
+            </section>
+          ))}
+        </div>
       ) : null}
       {phase === "failed" ? (
         <div className="popup-error">
@@ -204,20 +211,6 @@ function Content(props: {
               打开系统设置
             </button>
           ) : null}
-          {session.needsKey ? (
-            <button
-              type="button"
-              className="btn"
-              onClick={() => void openTranslatorSettings()}
-            >
-              设置翻译服务
-            </button>
-          ) : null}
-          {session.original ? (
-            <button type="button" className="btn" onClick={() => void translateAgain()}>
-              重试
-            </button>
-          ) : null}
         </div>
       ) : null}
       {session.original && !session.editable ? (
@@ -229,17 +222,77 @@ function Content(props: {
   );
 }
 
+function CopyButton({ output, primary }: { output: Output; primary: boolean }) {
+  return (
+    <button
+      type="button"
+      className={`btn${primary ? " primary" : ""}`}
+      onClick={() => void copyAndClose(output.text)}
+    >
+      复制译文
+    </button>
+  );
+}
+
+/** 一个翻译服务的进度、译文或失败原因 */
+function OutputBody({ output }: { output: Output }) {
+  if (output.status === "failed") {
+    return (
+      <div className="popup-error">
+        <p>{output.error}</p>
+        {output.needsLanguages ? (
+          <button
+            type="button"
+            className="btn"
+            onClick={() => void openLanguageSettings()}
+          >
+            去下载
+          </button>
+        ) : null}
+        {output.needsKey ? (
+          <button
+            type="button"
+            className="btn"
+            onClick={() => void openTranslatorSettings()}
+          >
+            设置翻译服务
+          </button>
+        ) : null}
+        <button
+          type="button"
+          className="btn"
+          onClick={() => void retryTranslation(output.id)}
+        >
+          重试
+        </button>
+      </div>
+    );
+  }
+  return (
+    <>
+      {output.status === "translating" ? <div className="popup-progress" /> : null}
+      {output.text ? <p className="popup-result">{output.text}</p> : null}
+    </>
+  );
+}
+
 /** 原文发给了谁，要让用户看得到 */
 function title(session: Session): string {
-  switch (session.phase) {
+  const { phase, outputs } = session;
+  const only = outputs.length === 1 ? outputs[0] : undefined;
+  switch (phase) {
     case "recognizing":
       return "正在识别文字";
     case "input":
       return "翻译成";
     case "translating":
-      return session.engine ? `正在用${session.engine}翻译` : "正在翻译";
+      return only ? `正在用${only.name}翻译` : "正在翻译";
     case "translated":
-      return session.engine;
+      return only
+        ? only.status === "failed"
+          ? `${only.name}没有翻译成功`
+          : only.name
+        : `${outputs.length} 个翻译服务`;
     case "recognized":
       return "文字已复制";
     case "failed":

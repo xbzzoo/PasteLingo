@@ -17,7 +17,7 @@
 
 **下载 zip**：[PasteLingo.zip](https://github.com/xbzzoo/PasteLingo/releases/latest/download/PasteLingo.zip)，解压后拖进「应用程序」。没有做 Apple 公证，第一次打开会被拦下：先双击一次，再到「系统设置 → 隐私与安全性」点「仍要打开」（macOS 14 及更早：右键点图标，选「打开」）。
 
-**命令行**：先装好 Node.js、Rust 和 Xcode 命令行工具。
+**命令行**：先装好 Node.js、Rust 和 Xcode 命令行工具（低于 26 版时编译出来不含苹果翻译）。
 
 ```bash
 git clone https://github.com/xbzzoo/PasteLingo.git
@@ -47,7 +47,12 @@ npm install && npm run install:app
 占用超过 300 MB 时，面板和菜单里会提示清理。
 
 历史保存在本机 `~/Library/Application Support/com.pastelingo.app/`，文字识别也在本机完成。
-只有主动翻译时，那段文字才会发给所选的翻译服务：微软翻译（默认，非官方接口）或智谱 GLM（需要自己的 API Key，存在系统钥匙串里）。
+只有主动翻译时，那段文字才会发给选中的翻译服务：
+
+- 普通翻译：微软翻译（默认，非官方接口）、苹果翻译（在本机完成，不发出去；需 macOS 26 和下载好的语言包）
+- 大模型翻译：智谱 GLM、DeepSeek，需要自己的 API Key，存在系统钥匙串里
+
+可以同时选几个，译文会一起显示。
 
 ## 开发
 
@@ -55,4 +60,4 @@ npm install && npm run install:app
 - `cd src-tauri && cargo test`：测试；加 `-- --ignored live` 跑真实翻译
 - `bash scripts/release-macos.sh`：打给别人下载的 zip（两种芯片通用）
 - 支持新系统：实现 `src-tauri/src/platform/mod.rs` 里的 `Platform`
-- 接入新翻译引擎：实现 `src-tauri/src/translate/mod.rs` 里的 `Translator`，并在 `Engines::new` 登记
+- 接入新翻译引擎：实现 `src-tauri/src/translate/mod.rs` 里的 `Translator`，并在 `Engines::new` 登记；兼容 OpenAI 格式的大模型照着 `deepseek.rs` 写一份配置即可

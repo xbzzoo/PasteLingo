@@ -1,6 +1,9 @@
 //! 翻译层。加一个新引擎 = 新建一个文件实现 [`Translator`]，再在 [`Engines::new`] 里登记。
 //! 用哪个由配置 `translator`（引擎 id）决定，其他代码不用改。
 
+mod apple;
+mod chat;
+mod deepseek;
 mod glm;
 mod microsoft;
 
@@ -10,6 +13,7 @@ use async_trait::async_trait;
 use serde::Serialize;
 
 use crate::core::language::Lang;
+use crate::platform::{Os, Platform};
 
 /// 可选的模型。
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -49,6 +53,14 @@ pub trait Translator: Send + Sync {
     fn key_url(&self) -> Option<&'static str> {
         None
     }
+    /// 大模型翻译。设置界面据此分成两类。
+    fn is_llm(&self) -> bool {
+        false
+    }
+    /// 在本机翻译，文字不会发出去，语言包在系统设置里下载。
+    fn is_local(&self) -> bool {
+        false
+    }
     /// 能换模型的引擎返回可选的模型，第一个是默认的。
     fn models(&self) -> &'static [Model] {
         &[]
@@ -87,6 +99,11 @@ pub enum Error {
     TooLong,
     MissingKey,
     InvalidKey,
+    /// 语言包没下载，两个都是显示用的名字
+    MissingLanguages {
+        source: String,
+        target: String,
+    },
     Network(String),
     RateLimited,
     Service(String),
@@ -98,6 +115,10 @@ impl fmt::Display for Error {
             Error::TooLong => write!(f, "文字太长，一次最多翻译 {MAX_CHARS} 个字符"),
             Error::MissingKey => write!(f, "还没有填写 API Key"),
             Error::InvalidKey => write!(f, "API Key 无效或已过期，请重新填写"),
+            Error::MissingLanguages { source, target } => write!(
+                f,
+                "还没有下载{source}或{target}的语言包。请在「系统设置 → 通用 → 语言与地区」最下面点「翻译语言…」下载，然后重试。"
+            ),
             Error::Network(_) => write!(f, "连不上翻译服务，请检查网络后重试"),
             Error::RateLimited => write!(f, "请求太频繁，请稍后重试"),
             Error::Service(detail) => write!(f, "翻译服务出错：{detail}"),
@@ -129,37 +150,44 @@ pub struct Engines(Vec<Box<dyn Translator>>);
 impl Engines {
     pub fn new() -> anyhow::Result<Self> {
         let http = http_client()?;
-        Ok(Self(vec![
-            Box::new(microsoft::Microsoft::new(http.clone())),
-            Box::new(glm::Glm::new(http)),
-        ]))
+        let mut engines: Vec<Box<dyn Translator>> =
+            vec![Box::new(microsoft::Microsoft::new(http.clone()))];
+        if Os::can_translate() {
+            engines.push(Box::new(apple::Apple));
+        }
+        for service in [&glm::SERVICE, &deepseek::SERVICE] {
+            engines.push(Box::new(chat::Chat::new(service, http.clone())));
+        }
+        Ok(Self(engines))
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &dyn Translator> {
         self.0.iter().map(|engine| engine.as_ref())
     }
 
-    /// 按 id（或 [`Translator::source`]）找引擎，配置里写错或引擎已下线时用第一个。
-    pub fn pick(&self, id: &str) -> &dyn Translator {
-        let id = id.split(':').next().unwrap_or(id);
-        let engine = self.0.iter().find(|e| e.id() == id).unwrap_or(&self.0[0]);
-        engine.as_ref()
+    /// 没有就是配置里写错了，或者引擎在这台电脑上用不了。
+    pub fn find(&self, id: &str) -> Option<&dyn Translator> {
+        self.iter().find(|engine| engine.id() == id)
     }
 
-    pub async fn translate(
-        &self,
-        id: &str,
-        text: &str,
-        target: Lang,
-        options: &Options,
-        on_partial: OnPartial<'_>,
-    ) -> Result<String, Error> {
-        if !fits(text) {
-            return Err(Error::TooLong);
+    /// 选用的引擎，按登记的顺序；一个都没有时用第一个。
+    pub fn selected(&self, ids: &[String]) -> Vec<&dyn Translator> {
+        let chosen: Vec<_> = self
+            .iter()
+            .filter(|engine| ids.iter().any(|id| id == engine.id()))
+            .collect();
+        if chosen.is_empty() {
+            self.iter().take(1).collect()
+        } else {
+            chosen
         }
-        self.pick(id)
-            .translate(text, target, options, on_partial)
-            .await
+    }
+
+    /// 显示时排第几。
+    pub fn position(&self, id: &str) -> usize {
+        self.iter()
+            .position(|engine| engine.id() == id)
+            .unwrap_or(self.0.len())
     }
 }
 
@@ -208,62 +236,33 @@ mod testing {
 mod tests {
     use super::*;
 
-    struct Echo;
-
-    #[async_trait]
-    impl Translator for Echo {
-        fn id(&self) -> &'static str {
-            "echo"
-        }
-        fn name(&self) -> &'static str {
-            "回声"
-        }
-        fn description(&self) -> &'static str {
-            ""
-        }
-        async fn translate(
-            &self,
-            text: &str,
-            target: Lang,
-            _: &Options,
-            _: OnPartial<'_>,
-        ) -> Result<String, Error> {
-            Ok(format!("{}:{text}", target.id()))
-        }
+    #[test]
+    fn selects_in_registered_order_and_falls_back_to_first() {
+        let engines = Engines::new().unwrap();
+        let ids = |ids: &[&str]| -> Vec<&str> {
+            let ids: Vec<String> = ids.iter().map(|id| (*id).to_owned()).collect();
+            engines.selected(&ids).iter().map(|e| e.id()).collect()
+        };
+        assert_eq!(
+            ids(&["deepseek", "gone", "microsoft"]),
+            ["microsoft", "deepseek"]
+        );
+        assert_eq!(ids(&["gone"]), ["microsoft"]);
+        assert_eq!(ids(&[]), ["microsoft"]);
+        assert!(engines.position("microsoft") < engines.position("glm"));
     }
 
     #[test]
-    fn picks_by_id_and_falls_back_to_first() {
-        let mut engines = Engines::new().unwrap();
-        engines.0.push(Box::new(Echo));
-        assert_eq!(engines.pick("echo").name(), "回声");
-        assert_eq!(engines.pick("gone").id(), "microsoft");
-        let run = |text: &str| {
-            tauri::async_runtime::block_on(engines.translate(
-                "echo",
-                text,
-                Lang::En,
-                &Options::default(),
-                &|_| {},
-            ))
-        };
-        let glm = engines.pick("glm");
-        let source = glm.source(&Options {
+    fn source_tells_models_apart() {
+        let engines = Engines::new().unwrap();
+        let glm = engines.find("glm").unwrap();
+        let custom = Options {
             model: Some("glm-5".to_owned()),
             ..Options::default()
-        });
-        assert_eq!(source, "glm:glm-5");
-        assert_eq!(engines.pick(&source).id(), "glm");
+        };
+        assert_eq!(glm.source(&custom), "glm:glm-5");
         assert_eq!(glm.source(&Options::default()), "glm:glm-4.7-flash");
-        assert_eq!(
-            engines.pick("microsoft").source(&Options::default()),
-            "microsoft"
-        );
-
-        assert_eq!(run("a").unwrap(), "en:a");
-        assert!(matches!(
-            run(&"字".repeat(MAX_CHARS + 1)),
-            Err(Error::TooLong)
-        ));
+        let microsoft = engines.find("microsoft").unwrap();
+        assert_eq!(microsoft.source(&Options::default()), "microsoft");
     }
 }

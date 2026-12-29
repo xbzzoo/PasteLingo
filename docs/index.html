@@ -346,15 +346,17 @@ h1 > span + span, .intro p { animation: rise .9s .1s var(--ease) backwards; }
         <p>剪贴板和翻译记录<span>存在本机</span></p>
         <p>密码<span>标记为保密的，根本不记</span></p>
         <p>API Key<span>存在系统钥匙串</span></p>
+        <p>苹果翻译<span>在本机翻，需要 macOS 26</span></p>
         <p class="out">要翻译的文字<span>发给你选的翻译服务</span></p>
       </div>
       <div class="wire" aria-hidden="true">
         <span class="go" style="--d:0s">See you tomorrow</span><span class="back" style="--d:-2.600s">明天见</span>
       </div>
       <div class="service">
-        <h3>翻译服务，二选一</h3>
+        <h3>翻译服务，可以同时选几个</h3>
         <div><b>微软翻译</b><p>默认。免费，不用注册。走的是非官方接口，以后可能失效。</p></div>
         <div><b>智谱 GLM</b><p>有免费模型。填自己的 API Key，请求时会带上它验证身份。</p></div>
+        <div><b>DeepSeek</b><p>按量收费。同样填自己的 API Key。</p></div>
       </div>
     </div>
   </section>

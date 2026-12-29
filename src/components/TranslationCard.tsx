@@ -67,7 +67,10 @@ export function TranslationCard(props: TranslationCardProps) {
           <p className="card-result">{highlight(item.translated, terms)}</p>
         )}
       </div>
-      <div className="card-foot">原文 {item.charCount} 个字符</div>
+      <div className="card-foot">
+        原文 {item.charCount} 个字符
+        {item.results > 1 ? ` · ${item.results} 份译文` : ""}
+      </div>
     </div>
   );
 }

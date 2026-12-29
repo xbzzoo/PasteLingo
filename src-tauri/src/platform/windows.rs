@@ -6,10 +6,11 @@ use std::path::Path;
 use anyhow::bail;
 use tauri::{App, AppHandle, Builder, RunEvent, WebviewWindow, Wry};
 
-use super::{Autostart, Platform, Wording};
+use super::{Autostart, Platform, TranslateError, Wording};
 use crate::config::Shortcuts;
 use crate::core::accelerator::Keycaps;
 use crate::core::geometry::{Rect, Screen};
+use crate::core::language::Lang;
 use crate::core::paragraph::TextLine;
 
 const TODO: &str = "Windows 版还没有实现";
@@ -111,6 +112,18 @@ impl Platform for Windows {
     fn recognize_text(_png: &Path) -> anyhow::Result<Vec<TextLine>> {
         bail!(TODO) // Windows.Media.Ocr，效果不够再考虑内置模型
     }
+
+    fn can_translate() -> bool {
+        false // 系统没有公开的离线翻译接口
+    }
+    async fn translate(
+        _text: &str,
+        _source: Option<Lang>,
+        _target: Lang,
+    ) -> Result<String, TranslateError> {
+        Err(TranslateError::Failed(TODO.to_owned()))
+    }
+    fn open_language_settings() {}
 
     fn secret(_name: &str) -> anyhow::Result<Option<String>> {
         bail!(TODO) // 凭据管理器 CredReadW

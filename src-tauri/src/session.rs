@@ -5,13 +5,14 @@
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use futures_util::future::join_all;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::clipboard::UPDATED_EVENT;
 use crate::config::Settings;
 use crate::core::language::{self, Lang};
-use crate::db::Db;
+use crate::db::{Db, Saved};
 use crate::platform::{Os, Platform};
 use crate::translate::{self, Engines, Error, Options, Translator};
 use crate::ui::{menu, popup};
@@ -27,12 +28,70 @@ pub enum Phase {
     Recognizing,
     /// 等用户在输入框里打字
     Input,
+    /// 至少还有一个翻译服务没返回
     Translating,
-    /// 有译文
+    /// 都返回了，成败见各自的 [`Output`]
     Translated,
     /// 只取字，没有译文
     Recognized,
+    /// 没走到翻译那一步
     Failed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Status {
+    Translating,
+    Done,
+    Failed,
+}
+
+/// 一个翻译服务的结果。几个服务同时翻，互不等待，成败也各算各的。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Output {
+    /// 翻译引擎 id
+    pub id: String,
+    /// 显示用的名字：译文由谁提供
+    pub name: String,
+    pub status: Status,
+    /// 翻译中时是已经翻出来的部分
+    pub text: String,
+    pub error: String,
+    /// 失败原因是 API Key 没填或无效，界面上给出去设置的按钮
+    pub needs_key: bool,
+    /// 失败原因是系统翻译的语言包没下载，界面上给出去设置的按钮
+    pub needs_languages: bool,
+}
+
+impl Output {
+    fn pending(engine: &dyn Translator) -> Self {
+        Self {
+            id: engine.id().to_owned(),
+            name: engine.name().to_owned(),
+            status: Status::Translating,
+            text: String::new(),
+            error: String::new(),
+            needs_key: false,
+            needs_languages: false,
+        }
+    }
+
+    fn finish(&mut self, result: Result<String, Error>) {
+        match result {
+            Ok(text) => {
+                self.status = Status::Done;
+                self.text = text;
+            }
+            Err(err) => {
+                self.status = Status::Failed;
+                self.text.clear();
+                self.error = err.to_string();
+                self.needs_key = matches!(err, Error::MissingKey | Error::InvalidKey);
+                self.needs_languages = matches!(err, Error::MissingLanguages { .. });
+            }
+        }
+    }
 }
 
 /// 发给前端的完整状态。
@@ -47,36 +106,46 @@ pub struct Snapshot {
     /// 小窗里选中的目标语言，None 为自动
     pub target: Option<Lang>,
     pub original: String,
-    /// 翻译中时是已经翻出来的部分
-    pub translated: String,
-    /// 译文由谁提供
-    pub engine: String,
+    /// 每个翻译服务一份，按显示顺序
+    pub outputs: Vec<Output>,
+    /// 没走到翻译那一步的原因
     pub error: String,
     /// 失败原因是没有录屏权限，界面上给出去设置的按钮
     pub needs_screen_access: bool,
-    /// 失败原因是 API Key 没填或无效，界面上给出去设置的按钮
-    pub needs_key: bool,
+}
+
+impl Snapshot {
+    fn show(&mut self, outputs: Vec<Output>) {
+        self.error.clear();
+        self.outputs = outputs;
+        self.settle();
+    }
+
+    /// 修改一个服务的结果。
+    fn change_output(&mut self, id: &str, change: impl FnOnce(&mut Output)) {
+        if let Some(output) = self.outputs.iter_mut().find(|output| output.id == id) {
+            change(output);
+        }
+        self.settle();
+    }
+
+    fn settle(&mut self) {
+        let waiting = |output: &Output| output.status == Status::Translating;
+        self.phase = if self.outputs.iter().any(waiting) {
+            Phase::Translating
+        } else {
+            Phase::Translated
+        };
+    }
 }
 
 /// 什么情况下直接用以前的译文，不再发请求。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reuse {
-    /// 打开翻译记录：存的是什么就显示什么
+    /// 打开翻译记录：存了哪几份就显示哪几份
     Any,
     /// 平时翻译：换了翻译服务或模型就重新翻
     SameSource,
-    /// 用户要求重试
-    Never,
-}
-
-impl Reuse {
-    fn allows(self, saved_by: &str, current: &str) -> bool {
-        match self {
-            Reuse::Any => true,
-            Reuse::SameSource => saved_by == current,
-            Reuse::Never => false,
-        }
-    }
 }
 
 #[derive(Default)]
@@ -290,99 +359,169 @@ pub fn engine_options(app: &AppHandle, engine: &dyn Translator) -> anyhow::Resul
     })
 }
 
-/// 翻译并显示，同时存进翻译记录。`reuse` 决定能不能用以前的译文。
-pub async fn translate(app: &AppHandle, task: u64, text: &str, reuse: Reuse) {
-    let engines = app.state::<Engines>();
-    let db = app.state::<Db>();
-    let target = app
-        .state::<Session>()
-        .target(task)
-        .unwrap_or_else(|| app.state::<Settings>().get().target)
-        .unwrap_or_else(|| language::target_for(text));
-    let done = |engine: &str, translated: String| {
-        let engine = engines.pick(engine).name().to_owned();
-        update(app, task, |s| {
-            s.phase = Phase::Translated;
-            s.engine = engine;
-            s.translated = translated;
-        });
-    };
+/// 要向一个翻译服务发的请求。
+struct Job<'a> {
+    engine: &'a dyn Translator,
+    options: Options,
+    text: &'a str,
+    target: Lang,
+    /// 译文存到哪条记录；登记失败时为 None，只显示不保存
+    record: Option<&'a str>,
+}
 
-    let recorded = if translate::fits(text) {
-        db.record_translation(text, target.id(), app.state::<Settings>().get().max_items)
-            .inspect_err(|err| log::error!("record translation failed: {err:#}"))
-            .ok()
-    } else {
-        None // 太长，下面会直接报错，不必存
-    };
-    notify(app);
-    let (record_id, saved) = recorded.map_or((None, None), |r| (Some(r.id), r.saved));
-    let id = app.state::<Settings>().get().translator;
-    let engine = engines.pick(&id);
-    let options = engine_options(app, engine).unwrap_or_else(|err| {
-        log::error!("read settings of {id} failed: {err:#}");
-        Options::default()
-    });
-    let source = engine.source(&options);
-    if let Some((by, translated)) = saved.filter(|(by, _)| reuse.allows(by, &source)) {
-        return done(&by, translated);
+/// 用选中的全部服务翻译并显示，同时存进翻译记录。`reuse` 决定能不能用以前的译文。
+pub async fn translate(app: &AppHandle, task: u64, text: &str, reuse: Reuse) {
+    if !translate::fits(text) {
+        fail(app, task, Error::TooLong.to_string());
+        return;
+    }
+    let engines = app.state::<Engines>();
+    let target = target_of(app, task, text);
+    let (record, saved) = record(app, text, target);
+
+    if reuse == Reuse::Any && !saved.is_empty() {
+        let outputs = saved.into_iter().map(|saved| Output {
+            // 引擎可能已经用不了，译文照样能看
+            name: engines
+                .find(&saved.engine)
+                .map_or_else(|| saved.engine.clone(), |engine| engine.name().to_owned()),
+            id: saved.engine,
+            status: Status::Done,
+            text: saved.text,
+            error: String::new(),
+            needs_key: false,
+            needs_languages: false,
+        });
+        let outputs = outputs.collect();
+        update(app, task, |s| s.show(outputs));
+        return;
     }
 
-    update(app, task, |s| {
-        s.phase = Phase::Translating;
-        s.engine = engine.name().to_owned();
-        s.error.clear();
-        s.needs_key = false;
-        s.translated.clear();
-    });
+    let (mut outputs, mut jobs) = (Vec::new(), Vec::new());
+    for engine in engines.selected(&app.state::<Settings>().get().translators) {
+        let options = options_or_default(app, engine);
+        let source = engine.source(&options);
+        let mut output = Output::pending(engine);
+        match saved.iter().find(|saved| saved.source == source) {
+            Some(saved) => output.finish(Ok(saved.text.clone())),
+            None => jobs.push(Job {
+                engine,
+                options,
+                text,
+                target,
+                record: record.as_deref(),
+            }),
+        }
+        outputs.push(output);
+    }
+    update(app, task, |s| s.show(outputs));
+    join_all(jobs.into_iter().map(|job| run(app, task, job))).await;
+}
 
+/// 重新请求小窗里的一个服务，其他服务的结果不动。
+pub async fn retry(app: &AppHandle, id: &str) {
+    let (task, text) = current(app);
+    let engines = app.state::<Engines>();
+    let Some(engine) = engines.find(id).filter(|_| !text.is_empty()) else {
+        return;
+    };
+    let target = target_of(app, task, &text);
+    let (record, _) = record(app, &text, target);
+    update(app, task, |s| {
+        s.change_output(id, |output| *output = Output::pending(engine))
+    });
+    let job = Job {
+        engine,
+        options: options_or_default(app, engine),
+        text: &text,
+        target,
+        record: record.as_deref(),
+    };
+    run(app, task, job).await;
+}
+
+/// 取字之后想看译文：翻译小窗里现有的原文。
+pub async fn translate_current(app: &AppHandle) {
+    let (task, text) = current(app);
+    if !text.is_empty() {
+        translate(app, task, &text, Reuse::SameSource).await;
+    }
+}
+
+async fn run(app: &AppHandle, task: u64, job: Job<'_>) {
+    let engine = job.engine;
     let last_shown = Mutex::new(Instant::now());
-    let show_partial = |translated: &str| {
+    let show_partial = |partial: &str| {
         let mut last = last_shown.lock().unwrap_or_else(|p| p.into_inner());
         if last.elapsed() >= PARTIAL_INTERVAL {
             *last = Instant::now();
-            update(app, task, |s| s.translated = translated.to_owned());
+            update(app, task, |s| {
+                s.change_output(engine.id(), |output| output.text = partial.to_owned())
+            });
         }
     };
-    let result = engines
-        .translate(&id, text, target, &options, &show_partial)
+    let result = engine
+        .translate(job.text, job.target, &job.options, &show_partial)
         .await;
-    match result {
-        Ok(translated) => {
-            // 小窗已经关掉也照存：请求已经发出去了，下次不必再翻一遍
-            if let Some(record_id) = record_id {
-                match db.finish_translation(&record_id, &source, &translated) {
+    match &result {
+        // 小窗已经关掉也照存：请求已经发出去了，下次不必再翻一遍
+        Ok(text) => {
+            if let Some(record) = job.record {
+                let position = app.state::<Engines>().position(engine.id());
+                let saved = Saved {
+                    engine: engine.id().to_owned(),
+                    source: engine.source(&job.options),
+                    text: text.clone(),
+                };
+                match app
+                    .state::<Db>()
+                    .finish_translation(record, position, &saved)
+                {
                     Ok(()) => notify(app),
                     Err(err) => log::error!("save translation failed: {err:#}"),
                 }
             }
-            done(engine.id(), translated);
         }
-        Err(err) => {
-            if let Error::Network(detail) = &err {
-                log::warn!("translate via {} failed: {detail}", engine.id());
-            }
-            let needs_key = matches!(err, Error::MissingKey | Error::InvalidKey);
-            update(app, task, |s| {
-                s.phase = Phase::Failed;
-                s.translated.clear();
-                s.error = err.to_string();
-                s.needs_key = needs_key;
-            });
+        Err(Error::Network(detail)) => {
+            log::warn!("translate via {} failed: {detail}", engine.id());
         }
+        Err(_) => {}
     }
+    update(app, task, |s| {
+        s.change_output(engine.id(), |output| output.finish(result))
+    });
 }
 
-/// 翻译小窗里现有的原文：取字之后想看译文，或失败后重试。
-pub async fn translate_again(app: &AppHandle) {
-    let (task, text) = {
-        let session = app.state::<Session>();
-        let state = session.lock();
-        (state.task, state.snapshot.original.clone())
-    };
-    if !text.is_empty() {
-        translate(app, task, &text, Reuse::Never).await;
-    }
+/// 登记到翻译记录，返回记录 id 和以前存的译文。
+fn record(app: &AppHandle, text: &str, target: Lang) -> (Option<String>, Vec<Saved>) {
+    let max = app.state::<Settings>().get().max_items;
+    let recorded = app
+        .state::<Db>()
+        .record_translation(text, target.id(), max)
+        .inspect_err(|err| log::error!("record translation failed: {err:#}"));
+    notify(app);
+    recorded.map_or_else(|_| (None, Vec::new()), |r| (Some(r.id), r.saved))
+}
+
+fn target_of(app: &AppHandle, task: u64, text: &str) -> Lang {
+    app.state::<Session>()
+        .target(task)
+        .unwrap_or_else(|| app.state::<Settings>().get().target)
+        .unwrap_or_else(|| language::target_for(text))
+}
+
+fn options_or_default(app: &AppHandle, engine: &dyn Translator) -> Options {
+    engine_options(app, engine).unwrap_or_else(|err| {
+        log::error!("read settings of {} failed: {err:#}", engine.id());
+        Options::default()
+    })
+}
+
+/// 小窗里现在的任务和原文。
+fn current(app: &AppHandle) -> (u64, String) {
+    let session = app.state::<Session>();
+    let state = session.lock();
+    (state.task, state.snapshot.original.clone())
 }
 
 #[cfg(test)]
@@ -413,12 +552,39 @@ mod tests {
         assert!(session.change_target(Some(Lang::Ko)).is_none());
     }
 
+    fn output(id: &str) -> Output {
+        Output {
+            id: id.to_owned(),
+            name: id.to_owned(),
+            status: Status::Translating,
+            text: String::new(),
+            error: String::new(),
+            needs_key: false,
+            needs_languages: false,
+        }
+    }
+
     #[test]
-    fn switching_engine_retranslates_but_records_open_as_saved() {
-        assert!(Reuse::SameSource.allows("glm", "glm"));
-        assert!(!Reuse::SameSource.allows("microsoft", "glm"));
-        assert!(Reuse::Any.allows("microsoft", "glm"));
-        assert!(!Reuse::Never.allows("glm", "glm"));
+    fn each_service_succeeds_or_fails_on_its_own() {
+        let mut s = Snapshot::default();
+        s.show(vec![output("a"), output("b")]);
+        assert_eq!(s.phase, Phase::Translating);
+
+        s.change_output("b", |o| o.finish(Ok("乙".to_owned())));
+        assert_eq!(s.phase, Phase::Translating, "还差一个");
+        assert_eq!(s.outputs[1].status, Status::Done);
+
+        s.change_output("a", |o| {
+            o.text = "半截".to_owned();
+            o.finish(Err(Error::InvalidKey));
+        });
+        assert_eq!(s.phase, Phase::Translated);
+        assert!(s.outputs[0].needs_key && s.outputs[0].text.is_empty());
+        assert_eq!(s.outputs[1].text, "乙", "别人失败不影响它");
+
+        s.change_output("a", |o| *o = output("a"));
+        assert_eq!(s.phase, Phase::Translating, "重试");
+        s.change_output("gone", |_| unreachable!());
     }
 
     #[test]
@@ -426,18 +592,14 @@ mod tests {
         let session = Session::default();
         let old = session.begin(Snapshot::default());
         let new = session.begin(Snapshot::default());
-        assert!(session
-            .update(old, |s| s.translated = "旧".into())
-            .is_none());
+        assert!(session.update(old, |s| s.original = "旧".into()).is_none());
         let before = session.snapshot().version;
-        assert!(session
-            .update(new, |s| s.translated = "新".into())
-            .is_some());
-        assert_eq!(session.snapshot().translated, "新");
+        assert!(session.update(new, |s| s.original = "新".into()).is_some());
+        assert_eq!(session.snapshot().original, "新");
         assert!(session.snapshot().version > before);
 
         session.close();
-        assert!(session.update(new, |s| s.translated.clear()).is_none());
-        assert_eq!(session.snapshot().translated, "新");
+        assert!(session.update(new, |s| s.original.clear()).is_none());
+        assert_eq!(session.snapshot().original, "新");
     }
 }

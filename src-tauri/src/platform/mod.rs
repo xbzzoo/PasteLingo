@@ -4,6 +4,7 @@
 //! 编译期选定实现，没有运行时开销；漏实现任何一个方法都编译不过。
 //! 系统专属的 crate 写在 Cargo.toml 对应的 `[target.'cfg(...)'.dependencies]` 里。
 
+use std::future::Future;
 use std::path::Path;
 
 use tauri::{App, AppHandle, Builder, RunEvent, WebviewWindow, Wry};
@@ -11,6 +12,7 @@ use tauri::{App, AppHandle, Builder, RunEvent, WebviewWindow, Wry};
 use crate::config::Shortcuts;
 use crate::core::accelerator::Keycaps;
 use crate::core::geometry::{Rect, Screen};
+use crate::core::language::Lang;
 use crate::core::paragraph::TextLine;
 
 #[cfg(target_os = "macos")]
@@ -36,6 +38,20 @@ pub enum Autostart {
     Disabled,
     /// 已登记，但被用户在系统设置里关掉了，要去那边打开
     RequiresApproval,
+}
+
+/// 系统翻译失败的原因。`source` 是识别出的原文语言代码。
+#[derive(Debug)]
+pub enum TranslateError {
+    /// 语言包没下载
+    NotInstalled {
+        source: String,
+    },
+    /// 不支持这两种语言互译
+    Unsupported {
+        source: String,
+    },
+    Failed(String),
 }
 
 /// 界面上随系统变化的说法。
@@ -105,6 +121,18 @@ pub trait Platform {
     fn capture_region(png: &Path) -> anyhow::Result<bool>;
     /// 本地识别图片里的文字，返回逐行结果。会阻塞
     fn recognize_text(png: &Path) -> anyhow::Result<Vec<TextLine>>;
+
+    // ---- 系统自带的翻译 ----
+    /// 这台电脑能不能用。不能用时界面上不出现这个选项
+    fn can_translate() -> bool;
+    /// 在本机翻译，换行原样保留。`source` 为 None 时自动识别
+    fn translate(
+        text: &str,
+        source: Option<Lang>,
+        target: Lang,
+    ) -> impl Future<Output = Result<String, TranslateError>> + Send;
+    /// 打开下载翻译语言包的系统设置
+    fn open_language_settings();
 
     // ---- 密钥与网页 ----
     /// 读取用户的密钥，没存过返回 None。存在系统的密钥库里，不写进配置文件

@@ -5,7 +5,8 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use serde::Serialize;
+use futures_util::future::join_all;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 use crate::capture;
@@ -253,9 +254,15 @@ pub async fn open_translation(app: AppHandle, id: String) -> CmdResult<()> {
 }
 
 /// 翻译（或重新翻译）小窗里的原文。
+/// 重试小窗里失败的那个翻译服务。
+#[tauri::command]
+pub async fn retry_translation(app: AppHandle, id: String) {
+    session::retry(&app, &id).await;
+}
+
 #[tauri::command]
 pub async fn translate_again(app: AppHandle) {
-    session::translate_again(&app).await;
+    session::translate_current(&app).await;
 }
 
 /// 在小窗里换目标语言，并记住选择。
@@ -306,6 +313,11 @@ pub fn open_screen_access_settings() {
     Os::open_screen_access_settings();
 }
 
+#[tauri::command]
+pub fn open_language_settings() {
+    Os::open_language_settings();
+}
+
 // ---- 翻译服务 ----
 
 #[derive(Serialize)]
@@ -317,15 +329,12 @@ pub struct EngineInfo {
     needs_key: bool,
     /// 已存过 Key。Key 本身不给前端
     has_key: bool,
+    is_local: bool,
+    is_llm: bool,
+    selected: bool,
     /// 当前模型名，不能换模型的引擎为 null
     model: Option<String>,
     models: &'static [Model],
-}
-
-#[derive(Serialize)]
-pub struct TranslatorInfo {
-    current: &'static str,
-    engines: Vec<EngineInfo>,
 }
 
 /// 从小窗打开「翻译服务」窗口。
@@ -342,8 +351,9 @@ pub fn open_translator_settings(app: AppHandle) -> CmdResult<()> {
 }
 
 #[tauri::command]
-pub async fn get_translators(app: AppHandle) -> CmdResult<TranslatorInfo> {
+pub async fn get_translators(app: AppHandle) -> CmdResult<Vec<EngineInfo>> {
     let engines = app.state::<Engines>();
+    let selected = engines.selected(&app.state::<Settings>().get().translators);
     let info = |engine: &dyn Translator| -> anyhow::Result<EngineInfo> {
         let options = session::engine_options(&app, engine)?;
         Ok(EngineInfo {
@@ -352,74 +362,99 @@ pub async fn get_translators(app: AppHandle) -> CmdResult<TranslatorInfo> {
             description: engine.description(),
             needs_key: engine.key_url().is_some(),
             has_key: options.key.is_some(),
+            is_local: engine.is_local(),
+            is_llm: engine.is_llm(),
+            selected: selected.iter().any(|e| e.id() == engine.id()),
             model: engine
                 .default_model()
                 .map(|name| options.model.unwrap_or_else(|| name.to_owned())),
             models: engine.models(),
         })
     };
-    Ok(TranslatorInfo {
-        current: engines.pick(&app.state::<Settings>().get().translator).id(),
-        engines: engines
-            .iter()
-            .map(info)
-            .collect::<Result<_, _>>()
-            .map_err(to_msg)?,
-    })
+    engines
+        .iter()
+        .map(info)
+        .collect::<Result<_, _>>()
+        .map_err(to_msg)
 }
 
-/// 选用一个引擎。`key` 为空表示沿用已存的，`model` 为空表示用默认的。
-/// Key 或模型有变化时先验证，能用才保存。
-#[tauri::command]
-pub async fn save_translator(
-    app: AppHandle,
+/// 选用的一个引擎。`key` 为空表示沿用已存的，`model` 为空表示用默认的。
+#[derive(Deserialize)]
+pub struct EngineChoice {
     id: String,
     key: String,
     model: String,
-) -> Result<(), String> {
-    let engines = app.state::<Engines>();
-    let engine = engines.pick(&id);
-    let saved = session::engine_options(&app, engine).map_err(to_msg)?;
-    let new_key = Some(key).filter(|key| !key.is_empty() && engine.key_url().is_some());
-    let options = Options {
-        key: new_key.clone().or(saved.key.clone()),
-        model: Some(model)
-            .filter(|model| !model.is_empty() && Some(model.as_str()) != engine.default_model())
-            .filter(|_| engine.default_model().is_some()),
-    };
-    if engine.key_url().is_some() && options.key.is_none() {
-        return Err(Error::MissingKey.to_string());
+}
+
+/// 选用一个或几个引擎。Key 或模型有变化的先验证，全都能用才保存。
+#[tauri::command]
+pub async fn save_translators(app: AppHandle, choices: Vec<EngineChoice>) -> CmdResult<()> {
+    if choices.is_empty() {
+        return Err("至少选一个翻译服务".to_owned());
     }
-    if new_key.is_some() || options.model != saved.model {
-        match engine.verify(&options).await {
-            // 服务忙不代表填的有问题
-            Ok(()) | Err(Error::RateLimited) => {}
-            Err(err) => return Err(err.to_string()),
+    let engines = app.state::<Engines>();
+    let mut plans = Vec::new();
+    for EngineChoice { id, key, model } in choices {
+        let engine = engines.find(&id).ok_or("没有这个翻译服务")?;
+        let saved = session::engine_options(&app, engine).map_err(to_msg)?;
+        let new_key = Some(key).filter(|key| !key.is_empty() && engine.key_url().is_some());
+        let options = Options {
+            key: new_key.clone().or(saved.key),
+            model: engine
+                .default_model()
+                .filter(|default| !model.is_empty() && model != *default)
+                .map(|_| model),
+        };
+        if engine.key_url().is_some() && options.key.is_none() {
+            return Err(format!("{}：{}", engine.name(), Error::MissingKey));
+        }
+        let changed = new_key.is_some() || options.model != saved.model;
+        plans.push((engine, options, new_key, changed));
+    }
+
+    let checks = plans
+        .iter()
+        .map(|(engine, options, _, changed)| async move {
+            if !changed {
+                return Ok(());
+            }
+            match engine.verify(options).await {
+                // 服务忙不代表填的有问题
+                Ok(()) | Err(Error::RateLimited) => Ok(()),
+                Err(err) => Err(format!("{}：{err}", engine.name())),
+            }
+        });
+    join_all(checks)
+        .await
+        .into_iter()
+        .collect::<Result<(), _>>()?;
+
+    for (engine, _, new_key, _) in &plans {
+        if let Some(key) = new_key {
+            Os::set_secret(engine.id(), Some(key)).map_err(to_msg)?;
         }
     }
-    if let Some(key) = &new_key {
-        Os::set_secret(engine.id(), Some(key)).map_err(to_msg)?;
-    }
-    let id = engine.id().to_owned();
     app.state::<Settings>().update(|c| {
-        match options.model {
-            Some(model) => c.models.insert(id.clone(), model),
-            None => c.models.remove(&id),
-        };
-        c.translator = id;
+        c.translators = plans.iter().map(|(e, ..)| e.id().to_owned()).collect();
+        for (engine, options, ..) in plans {
+            match options.model {
+                Some(model) => c.models.insert(engine.id().to_owned(), model),
+                None => c.models.remove(engine.id()),
+            };
+        }
     });
     menu::refresh_translator(&app);
     Ok(())
 }
 
-/// 删除已存的 Key。正在用这个引擎的话换回默认的。
+/// 删除已存的 Key，不再选用这个引擎。一个都不剩时换回默认的。
 #[tauri::command]
 pub async fn delete_translator_key(app: AppHandle, id: String) -> CmdResult<()> {
-    let engine = app.state::<Engines>().pick(&id).id();
-    Os::set_secret(engine, None).map_err(to_msg)?;
+    Os::set_secret(&id, None).map_err(to_msg)?;
     app.state::<Settings>().update(|c| {
-        if c.translator == engine {
-            c.translator = Config::default().translator;
+        c.translators.retain(|selected| *selected != id);
+        if c.translators.is_empty() {
+            c.translators = Config::default().translators;
         }
     });
     menu::refresh_translator(&app);
@@ -429,7 +464,8 @@ pub async fn delete_translator_key(app: AppHandle, id: String) -> CmdResult<()> 
 /// 打开申请 Key 的网页。
 #[tauri::command]
 pub async fn open_key_page(app: AppHandle, id: String) {
-    if let Some(url) = app.state::<Engines>().pick(&id).key_url() {
+    let engines = app.state::<Engines>();
+    if let Some(url) = engines.find(&id).and_then(|engine| engine.key_url()) {
         Os::open_url(url);
     }
 }

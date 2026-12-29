@@ -316,8 +316,10 @@ pub fn refresh_shortcut(app: &AppHandle) {
 }
 
 fn translator_label(app: &AppHandle) -> String {
-    let id = app.state::<Settings>().get().translator;
-    format!("翻译服务：{}", app.state::<Engines>().pick(&id).name())
+    let ids = app.state::<Settings>().get().translators;
+    let engines = app.state::<Engines>();
+    let names: Vec<_> = engines.selected(&ids).iter().map(|e| e.name()).collect();
+    format!("翻译服务：{}", names.join("、"))
 }
 
 /// 换了翻译服务后更新菜单文字。

@@ -6,16 +6,18 @@ mod overlay;
 mod paste;
 mod screen;
 mod secret;
+mod translation;
 
 use std::path::Path;
 
 use objc2_app_kit::NSPasteboard;
 use tauri::{App, AppHandle, Builder, RunEvent, WebviewWindow, Wry};
 
-use super::{Autostart, Platform, Wording};
+use super::{Autostart, Platform, TranslateError, Wording};
 use crate::config::Shortcuts;
 use crate::core::accelerator::Keycaps;
 use crate::core::geometry::{Rect, Screen};
+use crate::core::language::Lang;
 use crate::core::paragraph::TextLine;
 
 pub struct MacOs;
@@ -138,6 +140,20 @@ impl Platform for MacOs {
     }
     fn recognize_text(png: &Path) -> anyhow::Result<Vec<TextLine>> {
         screen::recognize_text(png)
+    }
+
+    fn can_translate() -> bool {
+        translation::available()
+    }
+    async fn translate(
+        text: &str,
+        source: Option<Lang>,
+        target: Lang,
+    ) -> Result<String, TranslateError> {
+        translation::translate(text, source, target).await
+    }
+    fn open_language_settings() {
+        translation::open_language_settings();
     }
 
     fn secret(name: &str) -> anyhow::Result<Option<String>> {

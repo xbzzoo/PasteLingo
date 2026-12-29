@@ -1,7 +1,7 @@
 //! 用户配置：`<app_config_dir>/config.json`，首次启动写入默认值。
 //!
 //! - `maxItems`：手改文件，重启生效
-//! - `translator` / `models`：在「翻译服务」窗口里选；API Key 不在这里，存在系统密钥库
+//! - `translators` / `models`：在「翻译服务」窗口里选；API Key 不在这里，存在系统密钥库
 //! - `shortcuts`：在「修改快捷键」窗口里改
 //! - `target`：在菜单或翻译小窗里选
 //! - `period` / `showTrayIcon` / `pasteSound`：在菜单里切换，立即生效并写回文件
@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 use anyhow::Context;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::core::language::Lang;
 use crate::platform::{Os, Platform};
@@ -118,8 +118,9 @@ impl Default for Shortcuts {
 #[serde(default, rename_all = "camelCase")]
 pub struct Config {
     pub shortcuts: Shortcuts,
-    /// 翻译引擎 id，见 `translate` 模块。
-    pub translator: String,
+    /// 选用的翻译引擎 id，可以有多个，见 `translate` 模块。以前叫 `translator`，只有一个。
+    #[serde(alias = "translator", deserialize_with = "one_or_many")]
+    pub translators: Vec<String>,
     /// 引擎 id → 用户指定的模型名，没有就用引擎默认的。
     pub models: BTreeMap<String, String>,
     /// 翻译成哪种语言，null 为自动（中英互译）。
@@ -134,11 +135,24 @@ pub struct Config {
     pub paste_sound: bool,
 }
 
+fn one_or_many<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum OneOrMany {
+        One(String),
+        Many(Vec<String>),
+    }
+    Ok(match OneOrMany::deserialize(from)? {
+        OneOrMany::One(id) => vec![id],
+        OneOrMany::Many(ids) => ids,
+    })
+}
+
 impl Default for Config {
     fn default() -> Self {
         Self {
             shortcuts: Shortcuts::default(),
-            translator: "microsoft".to_owned(),
+            translators: vec!["microsoft".to_owned()],
             models: BTreeMap::new(),
             target: None,
             max_items: 10_000,
@@ -227,10 +241,23 @@ mod tests {
             config.shortcuts.capture_translate,
             Shortcuts::default().capture_translate
         );
-        assert_eq!(config.translator, "microsoft");
+        assert_eq!(config.translators, ["microsoft"]);
         assert_eq!(config.target, None);
 
         let config: Config = serde_json::from_str(r#"{"target":"ja"}"#).unwrap();
         assert_eq!(config.target, Some(Lang::Ja));
+    }
+
+    #[test]
+    fn reads_the_single_translator_of_older_versions() {
+        let config: Config = serde_json::from_str(r#"{"translator":"glm"}"#).unwrap();
+        assert_eq!(config.translators, ["glm"]);
+        let saved = serde_json::to_string(&Config {
+            translators: vec!["microsoft".into(), "glm".into()],
+            ..config
+        })
+        .unwrap();
+        let config: Config = serde_json::from_str(&saved).unwrap();
+        assert_eq!(config.translators, ["microsoft", "glm"]);
     }
 }

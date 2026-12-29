@@ -654,30 +654,88 @@ html[data-view="translator"] body {
   line-height: 26px;
 }
 
-.engine-row {
+.multi {
+  position: relative;
   display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 10px 14px;
-  border: 1.5px solid var(--border);
-  border-radius: 12px;
+  align-items: center;
+}
+
+.multi-label {
+  flex: none;
+  width: 84px;
+}
+
+.multi-value {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  overflow: hidden;
+  font-size: 13px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.multi-value.empty {
+  color: var(--text-secondary);
+}
+
+.multi-menu {
+  position: absolute;
+  z-index: 1;
+  top: 38px;
+  right: 0;
+  left: 84px;
+  padding: 5px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
   background: var(--card-bg);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+}
+
+.multi-option {
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  gap: 1px 0;
+  width: 100%;
+  padding: 7px 8px;
+  border-radius: 6px;
   text-align: left;
 }
 
-.engine-row.active {
-  border-color: var(--accent);
+.multi-option:hover,
+.multi-option:focus-visible {
+  background: var(--chip-bg);
 }
 
-.engine-row span {
+.multi-option span:last-child {
+  grid-column: 2;
   color: var(--text-secondary);
   font-size: 12px;
 }
 
+.multi-check {
+  color: var(--accent);
+}
+
+.engine-list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  margin-top: 4px;
+  overflow-y: auto;
+}
+
 .engine-fields {
   display: flex;
+  flex: none;
   flex-direction: column;
   gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
 }
 
 .engine-field {
@@ -691,6 +749,12 @@ html[data-view="translator"] body {
   width: 48px;
   color: var(--text-secondary);
   font-size: 12px;
+}
+
+.engine-field p {
+  flex: 1;
+  margin: 0;
+  font-size: 13px;
 }
 
 .engine-field select {
@@ -848,6 +912,28 @@ html[data-view="translator"] body {
 .popup-result {
   max-height: 340px;
   font-size: 15px;
+}
+
+/* 几个服务一起翻：每份短一些，整体超出再滚动 */
+.popup-outputs {
+  max-height: 480px;
+  overflow-y: auto;
+}
+
+.popup-output {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.popup-output + .popup-output {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.popup-output .popup-result {
+  max-height: 170px;
 }
 
 .popup-original {
