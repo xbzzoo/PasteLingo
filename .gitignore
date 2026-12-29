@@ -6,3 +6,4 @@ src-tauri/gen/schemas
 
 # MiaoYan 编辑器的冲突副本
 .miaoyan-conflicts/
+release/

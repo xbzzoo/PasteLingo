@@ -13,7 +13,15 @@
 
 ## 安装
 
+需要 macOS 11 以上。
+
+**下载 zip**：[PasteLingo.zip](https://github.com/xbzzoo/PasteLingo/releases/latest/download/PasteLingo.zip)，解压后拖进「应用程序」。没有做 Apple 公证，第一次打开会被拦下：先双击一次，再到「系统设置 → 隐私与安全性」点「仍要打开」（macOS 14 及更早：右键点图标，选「打开」）。
+
+**命令行**：先装好 Node.js、Rust 和 Xcode 命令行工具。
+
 ```bash
+git clone https://github.com/xbzzoo/PasteLingo.git
+cd PasteLingo
 npm install && npm run install:app
 ```
 
@@ -45,5 +53,6 @@ npm install && npm run install:app
 
 - `npm run tauri dev`：开发运行
 - `cd src-tauri && cargo test`：测试；加 `-- --ignored live` 跑真实翻译
+- `bash scripts/release-macos.sh`：打给别人下载的 zip（两种芯片通用）
 - 支持新系统：实现 `src-tauri/src/platform/mod.rs` 里的 `Platform`
 - 接入新翻译引擎：实现 `src-tauri/src/translate/mod.rs` 里的 `Translator`，并在 `Engines::new` 登记

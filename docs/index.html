@@ -137,10 +137,58 @@ h1 > span { display: block; width: fit-content; margin-inline: auto; }
 .service b { font-size: 25px; font-weight: 600; letter-spacing: -.02em; }
 .service p { margin: 6px 0 0; color: var(--soft); font-size: 16px; }
 
-.install { background: var(--ink); color: #fff; }
-.install .in { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 24px 64px; padding: 96px 0; }
-.install p { margin: 0; color: #a9adb9; }
-pre { overflow-x: auto; margin: 26px 0; color: #fff; font: 16px/2 ui-monospace, "SF Mono", Menlo, monospace; }
+/* 安装：壁纸再出现一次，和首屏首尾呼应 */
+.install { position: relative; overflow: hidden; color: #fff; background: linear-gradient(200deg, #1257c8, #0a2a78 70%); }
+.install canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.install::before { content: ""; position: absolute; z-index: 1; inset: 0; background: rgb(4 18 70 / .38); }
+.install .in { position: relative; z-index: 2; }
+.install > .in:first-of-type { padding: 128px 0 104px; }
+.install h2 { text-align: center; }
+.install h2 + p { margin: 14px 0 0; color: rgb(255 255 255 / .82); text-align: center; }
+.ways { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 24px; margin-top: 56px; }
+.way { display: flex; flex-direction: column; padding: 30px 32px 32px; }
+.way, .term { border-radius: 22px; background: rgb(4 14 52 / .58); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .2), 0 40px 90px -20px rgb(3 14 56 / .7); backdrop-filter: blur(26px); -webkit-backdrop-filter: blur(26px); }
+.way h3 { margin: 0; font-size: 24px; font-weight: 600; letter-spacing: -.01em; }
+.way > p { margin: 6px 0 0; color: rgb(255 255 255 / .8); font-size: 16px; }
+.way a:not(.get) { color: #fff; text-underline-offset: 4px; text-decoration-color: rgb(255 255 255 / .45); }
+.way .get { align-self: flex-start; margin-top: auto; }
+.way small { margin-top: 14px; color: rgb(255 255 255 / .72); font-size: 14px; }
+
+/* 把图标拖进「应用程序」 */
+.drag { position: relative; display: flex; justify-content: space-between; align-items: center; max-width: 300px; margin: 34px 0 36px; }
+.drag img { position: relative; z-index: 1; width: 84px; }
+.drag::before { content: ""; position: absolute; left: 100px; right: 108px; top: 50%; border-top: 2px dashed rgb(255 255 255 / .4); }
+.drag svg { width: 92px; }
+.dragging .drag img { animation: drag 4.6s cubic-bezier(.6, 0, .2, 1) infinite; }
+@keyframes drag { 0%, 22% { transform: none; opacity: 1; } 56%, 66% { transform: translateX(212px) scale(.62); opacity: 1; } 74% { transform: translateX(212px) scale(.4); opacity: 0; } 75% { transform: none; opacity: 0; } 88%, 100% { transform: none; opacity: 1; } }
+
+.term > div { display: flex; align-items: center; gap: 8px; padding: 12px 12px 12px 18px; border-bottom: 1px solid rgb(255 255 255 / .12); }
+.term i { width: 12px; height: 12px; border-radius: 50%; background: rgb(255 255 255 / .24); }
+/* 终端嵌在命令行那一格里 */
+.way .term { flex: 1; margin-top: 24px; border-radius: 14px; background: rgb(2 8 34 / .5); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .14); backdrop-filter: none; -webkit-backdrop-filter: none; }
+.term button { min-height: 36px; margin-left: auto; padding: 0 16px; border: 0; border-radius: 99px; background: rgb(255 255 255 / .15); color: #fff; font: inherit; font-size: 14px; cursor: pointer; transition: background .2s; }
+.term button:hover { background: rgb(255 255 255 / .28); }
+pre { overflow-x: auto; margin: 0; padding: 26px 28px 30px; color: #fff; font: 16px/2.1 ui-monospace, "SF Mono", Menlo, monospace; }
+pre span { display: block; width: fit-content; }
+pre .cmd::before { content: "$ "; color: rgb(255 255 255 / .42); }
+pre .ok { color: #7be8d5; }
+.notes { margin: 88px 0 0; }
+.notes h3 { margin: 0 0 26px; font-size: 24px; font-weight: 600; }
+.notes dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 56px; }
+.notes div { padding: 22px 0 26px; border-top: 1px solid rgb(255 255 255 / .24); }
+.notes .first { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; }
+.notes dt { font-size: 18px; font-weight: 600; }
+.notes dd { margin: 6px 0 0; color: rgb(255 255 255 / .8); font-size: 16px; }
+.notes .first dd { margin: 0; }
+.notes .first p { margin: 6px 0 0; color: rgb(255 255 255 / .8); font-size: 16px; font-weight: 400; }
+.notes ol { margin: 0; padding-left: 1.3em; }
+.notes li + li { margin-top: 6px; }
+.notes b { color: #fff; font-weight: 600; }
+.notes code { font: 14px/1.6 ui-monospace, "SF Mono", Menlo, monospace; color: #fff; overflow-wrap: anywhere; }
+
+footer { display: flex; justify-content: space-between; align-items: center; padding: 26px 0 34px; border-top: 1px solid rgb(255 255 255 / .16); font-size: 15px; }
+footer a { color: rgb(255 255 255 / .82); text-decoration: none; }
+footer a:hover { color: #fff; }
 
 h1 > span + span, .intro p { animation: rise .9s .1s var(--ease) backwards; }
 @keyframes rise { from { opacity: 0; transform: translateY(.5em); clip-path: inset(0 0 100%); } }
@@ -172,7 +220,12 @@ h1 > span + span, .intro p { animation: rise .9s .1s var(--ease) backwards; }
   .marquee small { display: none; }
   .picker { border-top: 0; padding-top: 0; }
   .picker button::after { top: auto; bottom: 6px; }
-  .install .in { grid-template-columns: minmax(0, 1fr); padding: 72px 0; }
+  .install > .in:first-of-type { padding: 88px 0 72px; }
+  .ways, .notes dl { grid-template-columns: minmax(0, 1fr); }
+  .way { padding: 24px 20px; }
+  .notes { margin-top: 64px; }
+  .notes .first { gap: 10px; }
+  pre { padding: 20px; font-size: 14px; }
 }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition: none !important; animation: none !important; } }
 </style>
@@ -308,16 +361,64 @@ h1 > span + span, .intro p { animation: rise .9s .1s var(--ease) backwards; }
 </main>
 
 <section class="install" id="install">
+  <canvas id="silk-end" aria-hidden="true"></canvas>
   <div class="in">
-    <h2>安装</h2>
-    <div>
-      <p>需要 macOS 11 或更高版本，没有 Windows 版。还没有安装包，要自己编译，先装好 Node.js、Rust 和 Xcode 命令行工具。</p>
-<pre><code>git clone https://github.com/xbzzoo/PasteLingo.git
-cd PasteLingo
-npm install &amp;&amp; npm run install:app</code></pre>
-      <p>第一次截图时系统会要「录屏」权限，第一次自动粘贴时会要「辅助功能」权限。四个快捷键都能在菜单里改。</p>
+    <h2>装到你的 Mac 上</h2>
+    <p>需要 macOS 11 以上，没有 Windows 版</p>
+    <div class="ways">
+      <div class="way" id="zip">
+        <h3>下载 zip</h3>
+        <p>解压后拖进「应用程序」就能用。</p>
+        <div class="drag" aria-hidden="true">
+          <img src="images/icon.png" width="256" height="256" alt="">
+          <svg viewBox="0 0 92 76"><path d="M4 14a8 8 0 0 1 8-8h20c3 0 5 1 7 3l5 5h36a8 8 0 0 1 8 8v42a8 8 0 0 1-8 8H12a8 8 0 0 1-8-8z" fill="#fff" fill-opacity=".34"/><path d="M4 26h84v38a8 8 0 0 1-8 8H12a8 8 0 0 1-8-8z" fill="#fff" fill-opacity=".92"/><path d="M46 36 34 60M46 36l12 24M31 53h30" stroke="#1463e6" stroke-width="4" stroke-linecap="round" fill="none"/></svg>
+        </div>
+        <a class="get" href="https://github.com/xbzzoo/PasteLingo/releases/latest/download/PasteLingo.zip">下载 PasteLingo.zip</a>
+        <small>版本 0.2.1，10 MB，Apple 芯片和 Intel 都能用</small>
+      </div>
+      <div class="way">
+        <h3>命令行安装</h3>
+        <p>自己编译，要等几分钟。先装好 <a href="https://nodejs.org/">Node.js</a>、<a href="https://rustup.rs/">Rust</a> 和 Xcode 命令行工具。</p>
+    <div class="term">
+      <div><i></i><i></i><i></i><button type="button" id="copy">复制命令</button></div>
+<pre id="term"><code><span class="cmd">git clone https://github.com/xbzzoo/PasteLingo.git</span><span class="cmd">cd PasteLingo</span><span class="cmd">npm install &amp;&amp; npm run install:app</span><span class="ok">已安装：/Applications/PasteLingo.app</span></code></pre>
+    </div>
+      </div>
+    </div>
+
+    <div class="notes">
+      <h3>注意事项</h3>
+      <dl>
+        <div class="first"><dt>zip 版第一次打开，会被系统拦下<p>因为没有做 Apple 公证，那需要付费的开发者账号。放行一次，以后就能正常打开。命令行安装的不会被拦。</p></dt>
+          <dd><ol>
+            <li>双击打开，在提示里点<b>「完成」</b>，不要点「移到废纸篓」。</li>
+            <li>打开<b>系统设置 → 隐私与安全性</b>，滚到下面，点<b>「仍要打开」</b>。这个按钮只保留一小时，没看到就再双击一次。</li>
+          </ol><p>macOS 14 及更早的版本更简单：右键点图标，选「打开」。</p></dd></div>
+        <div><dt>先拖进「应用程序」，再打开</dt><dd>直接在「下载」里运行，给过的权限可能记不住。</dd></div>
+        <div><dt>要给两个权限</dt><dd>截图要「录屏」，自动粘贴要「辅助功能」。用到时系统会提示；给完「录屏」要重新打开 PasteLingo 才生效。</dd></div>
+        <div><dt>快捷键可能和别的软件撞上</dt><dd>⌥S、⌥A、⌥D 和 ⇧⌘V 会被 PasteLingo 占用。都能在菜单栏图标的菜单里改。</dd></div>
+        <div><dt>不会自动更新</dt><dd>zip 版：下载新的覆盖旧的。命令行版：<code>git pull</code> 后再运行一次 <code>npm run install:app</code>。两种装法签名不同，换着装要重新给权限。</dd></div>
+        <div><dt>复制的内容会留在本机</dt><dd>历史没有加密，用同一个账号登录这台 Mac 的人都能看到。菜单里可以按时间清理。</dd></div>
+        <div><dt>卸载</dt><dd>退出后删掉 App，再删掉 <code>~/Library/Application Support/com.pastelingo.app</code>，记录就清干净了。</dd></div>
+      </dl>
     </div>
   </div>
+  <footer class="in"><span class="logo"><svg viewBox="0 0 44 44" aria-hidden="true">
+  
+  <mask id="f-gap" maskUnits="userSpaceOnUse" x="0" y="0" width="44" height="44">
+    <rect width="44" height="44" fill="#fff"/>
+    <rect x="14.5" y="14.5" width="32" height="32" rx="8" fill="#000"/>
+  </mask>
+  <mask id="f-wen" maskUnits="userSpaceOnUse" x="0" y="0" width="44" height="44">
+    <rect width="44" height="44" fill="#fff"/>
+    <path d="M29.500 21 V23.200 M22.500 25 H36.500 M33.200 25 C31.800 30.500 28.300 34.300 23 36.300 M25.800 25 C27.200 30.500 30.700 34.300 36 36.300" fill="none" stroke="#000" stroke-width="2.700" stroke-linecap="round" stroke-linejoin="round"/>
+  </mask>
+  <g mask="url(#f-gap)">
+    <rect x="4.500" y="6.500" width="26" height="32" rx="5" fill="none" stroke="#fff" stroke-width="3"/>
+    <rect x="10.500" y="2" width="14" height="9" rx="3" fill="#fff"/>
+  </g>
+  <rect x="17" y="17" width="25" height="25" rx="6" fill="#fff" mask="url(#f-wen)"/>
+</svg>PasteLingo</span><a href="https://github.com/xbzzoo/PasteLingo">在 GitHub 查看源码</a></footer>
 </section>
 
 <script>
@@ -330,6 +431,7 @@ npm install &amp;&amp; npm run install:app</code></pre>
   const wide = matchMedia("(min-width: 861px)");
   const clamp = (value) => Math.min(1, Math.max(0, value));
   const EASE = "cubic-bezier(.2, .8, .2, 1)";
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   let pulse = () => {};
 
   /* ---------- 四段演示 ---------- */
@@ -493,7 +595,7 @@ npm install &amp;&amp; npm run install:app</code></pre>
   });
 
   /* ---------- 壁纸：流动的绸面。不支持 WebGL 时露出下面的静态图 ---------- */
-  const startSilk = () => {
+  const startSilk = (silk, host, onPulse) => {
     const gl = silk.getContext("webgl", { antialias: false, powerPreference: "low-power" });
     if (!gl) return silk.remove();
     const shader = (type, source) => {
@@ -538,8 +640,8 @@ npm install &amp;&amp; npm run install:app</code></pre>
 
     const mouse = { x: 0, y: 0, tx: 0, ty: 0 };
     let waveStart = -1e9, frame = 0, last = 0;
-    pulse = () => { waveStart = performance.now(); };
-    sky.addEventListener("pointermove", (event) => {
+    onPulse?.(() => { waveStart = performance.now(); });
+    host.addEventListener("pointermove", (event) => {
       const r = silk.getBoundingClientRect();
       mouse.tx = (event.clientX - r.left) / r.width - 0.5;
       mouse.ty = 0.5 - (event.clientY - r.top) / r.height;
@@ -571,8 +673,48 @@ npm install &amp;&amp; npm run install:app</code></pre>
       if (entry.isIntersecting) frame = requestAnimationFrame(draw);
     }).observe(silk);
   };
-  if (calm) silk.remove();
-  else startSilk();
+  const silkEnd = $("silk-end");
+  if (calm) {
+    silk.remove();
+    silkEnd.remove();
+  } else {
+    startSilk(silk, sky, (trigger) => { pulse = trigger; });
+    startSilk(silkEnd, $("install"));
+  }
+
+  /* ---------- 终端：滚到时把命令逐条敲出来 ---------- */
+  const commands = [...document.querySelectorAll("#term .cmd")];
+  if (!calm) {
+    const rows = [...document.querySelectorAll("#term span")];
+    const typing = rows.map((row) => {
+      const length = row.textContent.length;
+      const animation = row.animate(row.className === "ok"
+        ? [{ opacity: 0 }, { opacity: 1 }]
+        : [{ clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0 0 0)" }],
+        { duration: row.className === "ok" ? 300 : length * 26, easing: row.className === "ok" ? "ease" : `steps(${length})`, fill: "both" });
+      animation.pause();
+      return animation;
+    });
+    new IntersectionObserver(async ([entry], observer) => {
+      if (!entry.isIntersecting) return;
+      observer.disconnect();
+      for (const animation of typing) {
+        animation.play();
+        await animation.finished;
+        await wait(260);
+      }
+    }, { threshold: 0.4 }).observe($("term"));
+  }
+  $("copy").addEventListener("click", async ({ currentTarget: button }) => {
+    try {
+      await navigator.clipboard.writeText(commands.map((row) => row.textContent).join("\n"));
+      button.textContent = "已复制";
+    } catch {
+      getSelection().selectAllChildren($("term"));
+      button.textContent = "请按 ⌘C";
+    }
+    setTimeout(() => { button.textContent = "复制命令"; }, 1800);
+  });
 
   /* ---------- 文字翻转：标题和语言展示共用 ---------- */
   const setText = (el, text, lang, { delay = 0, step = 32 } = {}) => {
@@ -585,7 +727,6 @@ npm install &amp;&amp; npm run install:app</code></pre>
       [{ opacity: 0, transform: "translateY(.55em) rotate(7deg) scale(.86)" }, { opacity: 1, transform: "none" }],
       { delay: delay + i * step, duration: 620, easing: "cubic-bezier(.2, 1.3, .35, 1)", fill: "backwards" }));
   };
-  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   /** 元素看得见、页面在前台时才往下走 */
   const watch = (el) => {
     let seen = false, wake = () => {};
@@ -656,6 +797,7 @@ npm install &amp;&amp; npm run install:app</code></pre>
   if (!calm) {
     void rotate();
     $("stays").classList.add("moving");
+    $("zip").classList.add("dragging");
   }
 
   // 等小窗图片加载好再演示，否则算不出落点
