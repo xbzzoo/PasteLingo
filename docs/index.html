@@ -6,7 +6,11 @@
 <title>PasteLingo</title>
 <meta name="description" content="Mac 菜单栏工具：翻译屏幕上框选的内容，保存复制过的内容。">
 <link rel="icon" href="images/icon.png">
+<link rel="preload" href="fonts/title.woff2" as="font" type="font/woff2" crossorigin>
 <style>
+/* 思源宋体，只含标题用到的字。改了标题文字要重新生成，否则新字会掉回系统字体 */
+@font-face { font-family: "Title"; src: url(fonts/title.woff2) format("woff2"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "Title KO"; src: url(fonts/title-ko.woff2) format("woff2"); font-weight: 600; font-display: swap; }
 :root { --bg: #f3f4f7; --ink: #14161c; --soft: #646873; --line: #d9dbe2; --accent: #5b67f5; --ease: cubic-bezier(.2, .8, .2, 1); color-scheme: light; }
 * { box-sizing: border-box; min-width: 0; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.65 -apple-system, "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif; -webkit-font-smoothing: antialiased; overflow-x: clip; }
@@ -14,7 +18,7 @@ img { display: block; max-width: 100%; height: auto; }
 a { color: inherit; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
 .in { width: min(1200px, 100% - 48px); margin-inline: auto; }
-h1, h2 { margin: 0; font-weight: 600; letter-spacing: -.03em; line-height: 1.15; }
+h1, h2 { margin: 0; font-family: "Title", "Title KO", "Songti SC", serif; font-weight: 600; letter-spacing: -.01em; line-height: 1.25; }
 header { display: flex; justify-content: space-between; align-items: center; padding: 26px 0; }
 header > a { font-size: 16px; font-weight: 500; text-decoration: none; }
 header > a:hover { color: var(--accent); }
@@ -33,16 +37,16 @@ header > a:hover { color: var(--accent); }
 
 /* 标题就是一次框选翻译 */
 .intro { padding: 44px 0 48px; }
-h1 { font-size: clamp(38px, 7.4vw, 96px); font-weight: 700; line-height: 1.22; letter-spacing: -.045em; }
+h1 { font-size: clamp(33px, 4.9vw, 64px); line-height: 1.34; letter-spacing: -.015em; }
 h1 > span { display: block; width: fit-content; }
 .swap { position: relative; white-space: nowrap; }
 .ch { display: inline-block; white-space: pre; transform-origin: 50% 70%; }
-.marquee { position: absolute; left: -.1em; top: .04em; height: 1.16em; border: 1.5px solid var(--accent); background: rgb(91 103 245 / .11); opacity: 0; pointer-events: none; }
+.marquee { position: absolute; left: -.1em; top: .07em; height: 1.22em; border: 1.5px solid var(--accent); background: rgb(91 103 245 / .11); opacity: 0; pointer-events: none; }
 .marquee::before, .marquee::after { content: ""; position: absolute; left: -4px; width: 7px; height: 7px; background: #fff; box-shadow: 0 0 0 1.5px var(--accent); }
 .marquee::before { top: -4px; }
 .marquee::after { bottom: -4px; }
 .marquee svg { position: absolute; right: -15px; bottom: -15px; width: 30px; height: 30px; }
-.marquee small { position: absolute; right: 0; top: calc(100% + 9px); padding: 2px 8px; border-radius: 6px; background: var(--ink); color: #fff; font: 500 12px/1.5 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0; }
+.marquee small { position: absolute; right: 0; bottom: calc(100% + 8px); padding: 2px 8px; border-radius: 6px; background: var(--ink); color: #fff; font: 500 12px/1.5 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0; }
 .intro p { max-width: 30em; margin: 26px 0 0; color: var(--soft); font-size: 19px; }
 
 /* 桌面：滚动时先立起来，再钉在屏幕上依次演示四个功能 */
@@ -88,7 +92,7 @@ h1 > span { display: block; width: fit-content; }
 .keys [aria-pressed=true] kbd { transform: translateY(2px); background: var(--ink); color: #fff; box-shadow: 0 0 0 1px var(--ink), 0 1px 0 #000; }
 
 .record { padding: 168px 0 0; }
-.record h2, .tongues h2, .stays h2, .install h2 { font-size: clamp(30px, 3.6vw, 46px); }
+.record h2, .tongues h2, .stays h2, .install h2 { font-size: clamp(27px, 3.1vw, 40px); }
 .record p { max-width: 34em; margin: 18px 0 48px; color: var(--soft); }
 .record { overflow: clip; }
 .sheet .panel > div { background: none; }
