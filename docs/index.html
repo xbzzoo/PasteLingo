@@ -8,9 +8,9 @@
 <link rel="icon" href="images/icon.png">
 <link rel="preload" href="fonts/title.woff2" as="font" type="font/woff2" crossorigin>
 <style>
-/* 思源宋体，只含标题用到的字。改了标题文字要重新生成，否则新字会掉回系统字体 */
-@font-face { font-family: "Title"; src: url(fonts/title.woff2) format("woff2"); font-weight: 600; font-display: swap; }
-@font-face { font-family: "Title KO"; src: url(fonts/title-ko.woff2) format("woff2"); font-weight: 600; font-display: swap; }
+/* 思源黑体细体，只含标题用到的字。改了标题文字要重新生成，否则新字会掉回系统字体 */
+@font-face { font-family: "Title"; src: url(fonts/title.woff2) format("woff2"); font-weight: 300; font-display: swap; }
+@font-face { font-family: "Title KO"; src: url(fonts/title-ko.woff2) format("woff2"); font-weight: 300; font-display: swap; }
 :root { --bg: #f3f4f7; --ink: #14161c; --soft: #646873; --line: #d9dbe2; --accent: #5b67f5; --ease: cubic-bezier(.2, .8, .2, 1); color-scheme: light; }
 * { box-sizing: border-box; min-width: 0; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.65 -apple-system, "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif; -webkit-font-smoothing: antialiased; overflow-x: clip; }
@@ -18,45 +18,45 @@ img { display: block; max-width: 100%; height: auto; }
 a { color: inherit; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
 .in { width: min(1200px, 100% - 48px); margin-inline: auto; }
-h1, h2 { margin: 0; font-family: "Title", "Title KO", "Songti SC", serif; font-weight: 600; letter-spacing: -.01em; line-height: 1.25; }
-header { display: flex; justify-content: space-between; align-items: center; padding: 26px 0; }
-header > a { font-size: 16px; font-weight: 500; text-decoration: none; }
-header > a:hover { color: var(--accent); }
-
-/* 标志：图标里的「文」卡片从剪贴板后面滑出来；字标的 i 点用同一张小卡片 */
-.logo { display: flex; align-items: center; gap: 13px; font-size: 27px; font-weight: 700; line-height: 1; letter-spacing: -.045em; }
-.logo svg { width: 46px; height: 46px; overflow: visible; filter: drop-shadow(0 6px 12px rgb(20 80 200 / .28)); }
-.logo .dot { position: relative; }
-.logo .dot::before { content: ""; position: absolute; left: 50%; top: .2em; width: .19em; height: .19em; margin-left: -.11em; border-radius: .055em; background: linear-gradient(135deg, #22c9c3, #1463e6); }
-.logo .slip { animation: slip .9s .35s cubic-bezier(.2, 1.4, .35, 1) backwards; }
-.logo .dot::before { animation: drop .7s .95s cubic-bezier(.2, 1.5, .4, 1) backwards; }
-.logo:hover .slip { animation: slip-again .8s cubic-bezier(.2, 1.4, .35, 1); }
-@keyframes slip { from { transform: translate(-190px, -190px) scale(.7); opacity: 0; } }
-@keyframes slip-again { from { transform: translate(-190px, -190px) scale(.7); opacity: 0; } }
-@keyframes drop { from { transform: translateY(-.7em) rotate(-50deg); opacity: 0; } }
+h1, h2 { margin: 0; font-family: "Title", "Title KO", "PingFang SC", sans-serif; font-weight: 300; letter-spacing: 0; line-height: 1.25; }
+/* 首屏：整屏都是流动的壁纸 */
+.sky { position: relative; padding-bottom: 88px; color: #fff; background: linear-gradient(160deg, #1aa5b8, #1257c8 45%, #0a2a78); }
+.sky > * { position: relative; }
+#silk { position: sticky; top: 0; display: block; width: 100%; height: 100vh; margin-bottom: -100vh; }
+.sky::after { content: ""; position: absolute; inset: 0 0 auto; height: 100vh; background: radial-gradient(70% 60% at 50% 34%, rgb(4 18 70 / .5), transparent); pointer-events: none; }
+.sky > .in { z-index: 1; }
+header { display: flex; justify-content: space-between; align-items: center; padding: 22px 0; }
+.logo { display: flex; align-items: center; gap: 10px; font-size: 19px; font-weight: 600; letter-spacing: -.02em; }
+.logo svg { width: 32px; height: 32px; }
+nav { display: flex; align-items: center; gap: 34px; font-size: 15px; }
+nav a { color: rgb(255 255 255 / .82); text-decoration: none; transition: color .2s; }
+nav a:hover { color: #fff; }
+nav .pill { padding: 7px 18px; border-radius: 99px; background: rgb(255 255 255 / .16); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .28); color: #fff; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); transition: background .2s; }
+nav .pill:hover { background: rgb(255 255 255 / .28); }
 
 /* 标题就是一次框选翻译 */
-.intro { padding: 44px 0 48px; }
-h1 { font-size: clamp(33px, 4.9vw, 64px); line-height: 1.34; letter-spacing: -.015em; }
-h1 > span { display: block; width: fit-content; }
+.intro { display: flex; flex-direction: column; align-items: center; padding: clamp(40px, 9vh, 96px) 0 64px; text-align: center; }
+h1 { font-size: clamp(36px, 5.4vw, 72px); line-height: 1.32; }
+h1 > span { display: block; width: fit-content; margin-inline: auto; }
 .swap { position: relative; white-space: nowrap; }
 .ch { display: inline-block; white-space: pre; transform-origin: 50% 70%; }
-.marquee { position: absolute; left: -.1em; top: .07em; height: 1.22em; border: 1.5px solid var(--accent); background: rgb(91 103 245 / .11); opacity: 0; pointer-events: none; }
-.marquee::before, .marquee::after { content: ""; position: absolute; left: -4px; width: 7px; height: 7px; background: #fff; box-shadow: 0 0 0 1.5px var(--accent); }
-.marquee::before { top: -4px; }
-.marquee::after { bottom: -4px; }
+.marquee { position: absolute; left: -.16em; top: .07em; height: 1.2em; border: 1.5px solid #fff; background: rgb(255 255 255 / .14); opacity: 0; pointer-events: none; }
+.marquee::before, .marquee::after { content: ""; position: absolute; left: -4.5px; width: 8px; height: 8px; border-radius: 2px; background: #fff; }
+.marquee::before { top: -4.5px; }
+.marquee::after { bottom: -4.5px; }
 .marquee svg { position: absolute; right: -15px; bottom: -15px; width: 30px; height: 30px; }
-.marquee small { position: absolute; right: 0; bottom: calc(100% + 8px); padding: 2px 8px; border-radius: 6px; background: var(--ink); color: #fff; font: 500 12px/1.5 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0; }
-.intro p { max-width: 30em; margin: 26px 0 0; color: var(--soft); font-size: 19px; }
+.marquee small { position: absolute; right: 0; bottom: calc(100% + 8px); padding: 2px 8px; border-radius: 6px; background: rgb(4 16 60 / .6); color: #fff; font: 500 12px/1.5 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0; }
+.intro p { margin: 18px 0 0; color: rgb(255 255 255 / .82); font-size: 19px; }
+.get { display: inline-block; margin-top: 30px; padding: 12px 30px; border-radius: 99px; background: #fff; color: #0e2a6e; font-weight: 600; text-decoration: none; box-shadow: 0 14px 34px rgb(3 14 56 / .35); transition: transform .25s var(--ease), box-shadow .25s; }
+.get:hover { transform: translateY(-2px); box-shadow: 0 20px 44px rgb(3 14 56 / .45); }
 
 /* 桌面：滚动时先立起来，再钉在屏幕上依次演示四个功能 */
 .stage { perspective: 1600px; }
-.desk { position: relative; height: clamp(560px, 56vw, 690px); transform-origin: 50% 0; will-change: transform; overflow: hidden; border-radius: 20px; background: #0c4fae; box-shadow: 0 0 0 1px rgb(12 24 60 / .12), 0 40px 80px -30px rgb(12 34 90 / .45); }
-.desk > svg, .desk > canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-.bar { position: relative; display: flex; gap: 20px; align-items: center; height: 30px; padding: 0 16px; background: rgb(255 255 255 / .2); color: #fff; font-size: 13px; }
+.desk { position: relative; height: clamp(560px, 56vw, 690px); transform-origin: 50% 0; will-change: transform; overflow: hidden; border-radius: 20px; background: rgb(255 255 255 / .07); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .3), 0 40px 90px -20px rgb(3 14 56 / .55); }
+.bar { position: relative; display: flex; gap: 20px; align-items: center; height: 30px; padding: 0 16px; background: rgb(255 255 255 / .16); color: #fff; font-size: 13px; }
 .bar b { font-weight: 600; }
 .bar svg { width: 17px; height: 17px; margin-left: auto; }
-.mail { position: absolute; left: 7%; top: 74px; width: min(640px, 53%); border-radius: 12px; background: #fff; box-shadow: 0 24px 60px rgb(4 20 66 / .35); }
+.mail { position: absolute; left: 7%; top: 74px; width: min(640px, 53%); border-radius: 12px; background: #fff; color: var(--ink); box-shadow: 0 24px 60px rgb(4 20 66 / .35); }
 .mail header { justify-content: flex-start; gap: 8px; padding: 14px 16px; border-bottom: 1px solid #eceef2; }
 .mail header i { width: 12px; height: 12px; border-radius: 50%; background: #dcdfe6; }
 .mail article { padding: 26px 36px 40px; font: 16px/1.65 -apple-system, "Helvetica Neue", Arial, sans-serif; }
@@ -84,14 +84,15 @@ h1 > span { display: block; width: fit-content; }
 
 /* 键盘 */
 .keys { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 32px; margin-top: 40px; }
-.keys button { padding: 0; border: 0; background: none; color: var(--soft); font: inherit; font-size: 15px; line-height: 1.6; text-align: left; cursor: pointer; }
+.keys button { padding: 0; border: 0; background: none; color: rgb(255 255 255 / .72); font: inherit; font-size: 15px; line-height: 1.6; text-align: left; cursor: pointer; }
 .keys span { display: flex; gap: 6px; margin-bottom: 16px; }
-.keys kbd { display: grid; place-items: center; width: 58px; height: 54px; border-radius: 10px; background: linear-gradient(#fff, #fafbfc); box-shadow: 0 0 0 1px #d3d6de, 0 3px 0 #c6cad4, 0 8px 14px rgb(20 30 60 / .08); color: var(--ink); font: 500 21px/1 -apple-system, "SF Pro Text", sans-serif; transition: transform .12s, box-shadow .12s; }
-.keys strong { display: block; color: var(--ink); font-size: 18px; font-weight: 600; }
-.keys button:hover kbd { background: #fff; }
-.keys [aria-pressed=true] kbd { transform: translateY(2px); background: var(--ink); color: #fff; box-shadow: 0 0 0 1px var(--ink), 0 1px 0 #000; }
+.keys kbd { display: grid; place-items: center; width: 58px; height: 54px; border-radius: 10px; background: rgb(255 255 255 / .14); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .28), 0 3px 0 rgb(3 14 56 / .3); color: #fff; font: 500 21px/1 -apple-system, "SF Pro Text", sans-serif; transition: transform .12s, box-shadow .12s; }
+.keys strong { display: block; color: #fff; font-size: 18px; font-weight: 600; }
+.keys button:hover kbd { background: rgb(255 255 255 / .26); }
+.keys [aria-pressed=true] kbd { transform: translateY(2px); background: #fff; color: var(--ink); box-shadow: 0 1px 0 rgb(3 14 56 / .4), 0 10px 26px rgb(3 14 56 / .35); }
 
-.record { padding: 168px 0 0; }
+.below { position: relative; z-index: 2; margin-top: -36px; border-radius: 36px 36px 0 0; background: var(--bg); }
+.record { padding: 128px 0 0; }
 .record h2, .tongues h2, .stays h2, .install h2 { font-size: clamp(27px, 3.1vw, 40px); }
 .record p { max-width: 34em; margin: 18px 0 48px; color: var(--soft); }
 .record { overflow: clip; }
@@ -148,14 +149,12 @@ h1 > span + span, .intro p { animation: rise .9s .1s var(--ease) backwards; }
   .pinned .story { height: 400vh; }
   .pinned .pin { position: sticky; top: 0; display: flex; flex-direction: column; justify-content: center; height: 100vh; }
   .pinned .desk { height: min(690px, 100vh - 240px); }
-  .pinned .intro { padding-bottom: 20px; }
 }
 @media (max-width: 860px) {
   .in { width: calc(100% - 40px); }
-  .intro { padding: 20px 0 40px; }
+  .intro { padding: 36px 0 48px; }
   .intro p { font-size: 17px; }
-  .logo { font-size: 24px; gap: 11px; }
-  .logo svg { width: 40px; height: 40px; }
+  nav a:not(.pill) { display: none; }
   .desk { height: 600px; border-radius: 16px; }
   .mail { left: 16px; right: 16px; top: 50px; width: auto; }
   .mail article { padding: 18px 20px 26px; font-size: 15px; }
@@ -179,55 +178,49 @@ h1 > span + span, .intro p { animation: rise .9s .1s var(--ease) backwards; }
 </style>
 </head>
 <body>
-<header class="in">
-  <span class="logo" role="img" aria-label="PasteLingo">
-    <svg viewBox="100 100 824 824" aria-hidden="true">
-      <defs><linearGradient id="logo-bg" x1=".1" y1="0" x2=".9" y2="1"><stop stop-color="#22c9c3"/><stop offset="1" stop-color="#1463e6"/></linearGradient></defs>
-      <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#logo-bg)"/>
-      <rect x="242" y="250" width="432" height="530" rx="68" fill="#fff"/>
-      <path d="M328 420H588M328 508H500M328 596H430" stroke="#a9cdf5" stroke-width="38" stroke-linecap="round"/>
-      <rect x="348" y="196" width="220" height="116" rx="44" fill="#0d3b9e"/><circle cx="458" cy="240" r="17" fill="#fff"/>
-      <g class="slip"><rect x="468" y="488" width="348" height="348" rx="84" fill="#0d3b9e" stroke="#fff" stroke-width="26"/>
-      <path d="M642 556V592M548 610H736M694 610C672 690 622 744 552 772M590 610C612 690 662 744 732 772" fill="none" stroke="#fff" stroke-width="37" stroke-linecap="round" stroke-linejoin="round"/></g>
-    </svg>
-    <span aria-hidden="true">PasteL<span class="dot">ı</span>ngo</span>
-  </span>
-  <a href="#install">安装</a>
-</header>
-
-<main>
+<div class="sky" id="sky">
+  <canvas id="silk" aria-hidden="true"></canvas>
+  <header class="in">
+    <span class="logo"><svg viewBox="0 0 44 44" aria-hidden="true">
+  
+  <mask id="m-gap" maskUnits="userSpaceOnUse" x="0" y="0" width="44" height="44">
+    <rect width="44" height="44" fill="#fff"/>
+    <rect x="14.5" y="14.5" width="32" height="32" rx="8" fill="#000"/>
+  </mask>
+  <mask id="m-wen" maskUnits="userSpaceOnUse" x="0" y="0" width="44" height="44">
+    <rect width="44" height="44" fill="#fff"/>
+    <path d="M29.500 21 V23.200 M22.500 25 H36.500 M33.200 25 C31.800 30.500 28.300 34.300 23 36.300 M25.800 25 C27.200 30.500 30.700 34.300 36 36.300" fill="none" stroke="#000" stroke-width="2.700" stroke-linecap="round" stroke-linejoin="round"/>
+  </mask>
+  <g mask="url(#m-gap)">
+    <rect x="4.500" y="6.500" width="26" height="32" rx="5" fill="none" stroke="#fff" stroke-width="3"/>
+    <rect x="10.500" y="2" width="14" height="9" rx="3" fill="#fff"/>
+  </g>
+  <rect x="17" y="17" width="25" height="25" rx="6" fill="#fff" mask="url(#m-wen)"/>
+</svg>PasteLingo</span>
+    <nav><a href="#story">功能</a><a href="#tongues">语言</a><a href="#stays">隐私</a><a class="pill" href="#install">安装</a></nav>
+  </header>
   <div class="in">
     <div class="intro">
       <h1 aria-label="上面写了什么？框一下就知道。">
-        <span class="swap" id="swap" aria-hidden="true"><span id="line">上面写了什么？</span><span class="marquee" id="marquee"><small></small><svg viewBox="0 0 30 30"><path d="M15 2v26M2 15h26" stroke="#fff" stroke-width="5"/><path d="M15 3v24M3 15h24" stroke="#14161c" stroke-width="2"/></svg></span></span>
+        <span class="swap" id="swap" aria-hidden="true"><span id="line">上面写了什么？</span><span class="marquee" id="marquee"><small></small><svg viewBox="0 0 30 30"><path d="M15 2v26M2 15h26" stroke="#0a2468" stroke-opacity=".55" stroke-width="5"/><path d="M15 3v24M3 15h24" stroke="#fff" stroke-width="2"/></svg></span></span>
         <span aria-hidden="true">框一下就知道。</span>
       </h1>
-      <p>PasteLingo 是 Mac 菜单栏里的小工具。它翻译你框选的内容，也保存你复制过的内容。</p>
+      <p>Mac 菜单栏里的翻译和剪贴板工具</p>
+      <a class="get" href="#install">安装到 Mac</a>
     </div>
 
     <div class="story" id="story"><div class="pin" id="pin">
     <div class="stage"><div class="desk" id="desk" data-mode="translate">
-      <svg viewBox="0 0 1200 690" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-        <defs>
-          <linearGradient id="a" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#2fc4c6"/><stop offset="1" stop-color="#1767d8"/></linearGradient>
-          <linearGradient id="b" x1="0" y1="0" x2="1" y2=".6"><stop stop-color="#1a86d6"/><stop offset="1" stop-color="#0f47ab"/></linearGradient>
-          <linearGradient id="c" x1="0" y1="0" x2="1" y2=".5"><stop stop-color="#1565cf"/><stop offset="1" stop-color="#0a2f80"/></linearGradient>
-        </defs>
-        <path fill="url(#a)" d="M0 0h1200v690H0z"/>
-        <path fill="url(#b)" d="M0 330C260 210 420 420 700 300S1050 60 1200 90V690H0z"/>
-        <path fill="url(#c)" d="M0 560C300 430 520 640 800 500S1090 300 1200 310V690H0z"/>
-      </svg>
-      <canvas id="silk" aria-hidden="true"></canvas>
       <div class="bar"><b>邮件</b><span>文件</span><span>编辑</span>
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44">
   
   <mask id="gap" maskUnits="userSpaceOnUse" x="0" y="0" width="44" height="44">
     <rect width="44" height="44" fill="#fff"/>
-    <rect x="14.5" y="14.5" width="32" height="32" rx="8" fill="#fff"/>
+    <rect x="14.5" y="14.5" width="32" height="32" rx="8" fill="#000"/>
   </mask>
   <mask id="wen" maskUnits="userSpaceOnUse" x="0" y="0" width="44" height="44">
     <rect width="44" height="44" fill="#fff"/>
-    <path d="M29.500 21 V23.200 M22.500 25 H36.500 M33.200 25 C31.800 30.500 28.300 34.300 23 36.300 M25.800 25 C27.200 30.500 30.700 34.300 36 36.300" fill="none" stroke="#fff" stroke-width="2.700" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M29.500 21 V23.200 M22.500 25 H36.500 M33.200 25 C31.800 30.500 28.300 34.300 23 36.300 M25.800 25 C27.200 30.500 30.700 34.300 36 36.300" fill="none" stroke="#000" stroke-width="2.700" stroke-linecap="round" stroke-linejoin="round"/>
   </mask>
   <g mask="url(#gap)">
     <rect x="4.500" y="6.500" width="26" height="32" rx="5" fill="none" stroke="#fff" stroke-width="3"/>
@@ -260,7 +253,9 @@ h1 > span + span, .intro p { animation: rise .9s .1s var(--ease) backwards; }
     </div>
     </div></div>
   </div>
+</div>
 
+<main class="below">
   <section class="record in">
     <h2>翻译过的也留着</h2>
     <p>剪贴板和翻译是两份记录，按 tab 切换，清理一份不影响另一份。用原文或译文都能搜到。</p>
@@ -328,7 +323,7 @@ npm install &amp;&amp; npm run install:app</code></pre>
 <script>
 {
   const $ = (id) => document.getElementById(id);
-  const desk = $("desk"), story = $("story"), pin = $("pin"), silk = $("silk");
+  const desk = $("desk"), story = $("story"), pin = $("pin"), silk = $("silk"), sky = $("sky");
   const buttons = [...document.querySelectorAll("#keys button")];
   const modes = buttons.map((button) => button.dataset.mode);
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -544,18 +539,19 @@ npm install &amp;&amp; npm run install:app</code></pre>
     const mouse = { x: 0, y: 0, tx: 0, ty: 0 };
     let waveStart = -1e9, frame = 0, last = 0;
     pulse = () => { waveStart = performance.now(); };
-    desk.addEventListener("pointermove", (event) => {
-      const r = desk.getBoundingClientRect();
+    sky.addEventListener("pointermove", (event) => {
+      const r = silk.getBoundingClientRect();
       mouse.tx = (event.clientX - r.left) / r.width - 0.5;
       mouse.ty = 0.5 - (event.clientY - r.top) / r.height;
     });
     const fit = () => {
-      // 画面很柔，按布局尺寸渲染就够，不必跟着高分屏翻倍
-      silk.width = desk.offsetWidth;
-      silk.height = desk.offsetHeight;
+      // 画面很柔，最宽按 1200 渲染再放大也看不出来，大屏上省很多
+      const shrink = Math.min(1, 1200 / silk.offsetWidth);
+      silk.width = silk.offsetWidth * shrink;
+      silk.height = silk.offsetHeight * shrink;
       gl.viewport(0, 0, silk.width, silk.height);
     };
-    new ResizeObserver(fit).observe(desk);
+    new ResizeObserver(fit).observe(silk);
     fit();
     const draw = (now) => {
       frame = requestAnimationFrame(draw);
@@ -573,7 +569,7 @@ npm install &amp;&amp; npm run install:app</code></pre>
     new IntersectionObserver(([entry]) => {
       cancelAnimationFrame(frame);
       if (entry.isIntersecting) frame = requestAnimationFrame(draw);
-    }).observe(desk);
+    }).observe(silk);
   };
   if (calm) silk.remove();
   else startSilk();
@@ -606,7 +602,7 @@ npm install &amp;&amp; npm run install:app</code></pre>
     // 译文都是微软翻译的真实结果
     const phrases = [["en", "What does it say?", "上面写了什么？"], ["ko", "뭐라고 쓰여 있어요?", "上面写了什么？"], ["de", "Was steht da?", "上面写什么？"]];
     const visible = watch($("swap"));
-    const pad = () => parseFloat(getComputedStyle(line).fontSize) * 0.2;
+    const pad = () => parseFloat(getComputedStyle(line).fontSize) * 0.32;
     const stretch = (from, to, duration) => new Promise((resolve) => {
       const start = performance.now();
       const tick = (now) => {
