@@ -5,6 +5,7 @@ import App from "./App";
 import { loadEnvironment } from "./environment";
 import { Popup } from "./Popup";
 import { ShortcutSettings } from "./ShortcutSettings";
+import { TranslatorSettings } from "./TranslatorSettings";
 import "./styles.css";
 
 // 几个窗口共用一个页面，按窗口 label 决定渲染哪个（与 Rust 侧 label 常量一致）
@@ -22,6 +23,8 @@ function view() {
       return <Popup />;
     case "shortcut":
       return <ShortcutSettings />;
+    case "translator":
+      return <TranslatorSettings />;
     default:
       return <App />;
   }

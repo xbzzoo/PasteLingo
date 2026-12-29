@@ -146,6 +146,7 @@ export interface Session {
   engine: string;
   error: string;
   needsScreenAccess: boolean;
+  needsKey: boolean;
 }
 
 export const getSession = () => invoke<Session>("get_session");
@@ -166,6 +167,29 @@ export const resizePopup = (height: number) =>
   invoke<void>("resize_popup", { height });
 export const openScreenAccessSettings = () =>
   invoke<void>("open_screen_access_settings");
+
+/** 与 Rust `commands::TranslatorInfo` 对应 */
+export interface TranslatorInfo {
+  current: string;
+  engines: {
+    id: string;
+    name: string;
+    description: string;
+    needsKey: boolean;
+    hasKey: boolean;
+  }[];
+}
+
+export const openTranslatorSettings = () =>
+  invoke<void>("open_translator_settings");
+export const getTranslators = () => invoke<TranslatorInfo>("get_translators");
+/** key 为空表示沿用已存的。会先验证新 Key，不能用时 reject，错误信息可直接展示 */
+export const saveTranslator = (id: string, key: string) =>
+  invoke<void>("save_translator", { id, key });
+export const deleteTranslatorKey = (id: string) =>
+  invoke<void>("delete_translator_key", { id });
+export const openKeyPage = (id: string) =>
+  invoke<void>("open_key_page", { id });
 
 /** 与 Rust `config::Shortcuts` 对应 */
 export type ActionKey = 

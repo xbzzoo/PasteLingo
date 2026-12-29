@@ -1,6 +1,7 @@
 //! 用户配置：`<app_config_dir>/config.json`，首次启动写入默认值。
 //!
-//! - `maxItems` / `translator`：手改文件，重启生效
+//! - `maxItems`：手改文件，重启生效
+//! - `translator`：在「翻译服务」窗口里选；API Key 不在这里，存在系统密钥库
 //! - `shortcuts`：在「修改快捷键」窗口里改
 //! - `target`：在菜单或翻译小窗里选
 //! - `period` / `showTrayIcon` / `pasteSound`：在菜单里切换，立即生效并写回文件

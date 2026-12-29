@@ -112,6 +112,14 @@ impl Platform for Windows {
         bail!(TODO) // Windows.Media.Ocr，效果不够再考虑内置模型
     }
 
+    fn secret(_name: &str) -> anyhow::Result<Option<String>> {
+        bail!(TODO) // 凭据管理器 CredReadW
+    }
+    fn set_secret(_name: &str, _value: Option<&str>) -> anyhow::Result<()> {
+        bail!(TODO) // CredWriteW / CredDeleteW
+    }
+    fn open_url(_url: &str) {} // ShellExecuteW
+
     fn autostart() -> Autostart {
         Autostart::Unsupported // HKCU\...\CurrentVersion\Run
     }

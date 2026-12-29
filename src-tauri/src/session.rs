@@ -49,6 +49,29 @@ pub struct Snapshot {
     pub error: String,
     /// 失败原因是没有录屏权限，界面上给出去设置的按钮
     pub needs_screen_access: bool,
+    /// 失败原因是 API Key 没填或无效，界面上给出去设置的按钮
+    pub needs_key: bool,
+}
+
+/// 什么情况下直接用以前的译文，不再发请求。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reuse {
+    /// 打开翻译记录：存的是什么就显示什么
+    Any,
+    /// 平时翻译：换了翻译服务就重新翻
+    SameEngine,
+    /// 用户要求重试
+    Never,
+}
+
+impl Reuse {
+    fn allows(self, saved_by: &str, current: &str) -> bool {
+        match self {
+            Reuse::Any => true,
+            Reuse::SameEngine => saved_by == current,
+            Reuse::Never => false,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -168,7 +191,7 @@ pub async fn open_text(app: &AppHandle, text: &str) -> anyhow::Result<()> {
         ..fresh(app)
     };
     let task = open(app, snapshot)?;
-    translate(app, task, text, true).await;
+    translate(app, task, text, Reuse::SameEngine).await;
     Ok(())
 }
 
@@ -186,7 +209,7 @@ pub async fn open_record(app: &AppHandle, text: &str, target: &str) -> anyhow::R
         snapshot.target = Some(lang);
     }
     let task = open(app, snapshot)?;
-    translate(app, task, text, true).await;
+    translate(app, task, text, Reuse::Any).await;
     Ok(())
 }
 
@@ -199,7 +222,7 @@ pub async fn change_target(app: &AppHandle, target: Option<Lang>) {
         return;
     };
     publish(app, &session.snapshot());
-    translate(app, task, &text, true).await;
+    translate(app, task, &text, Reuse::SameEngine).await;
 }
 
 /// 翻译输入框里的文字。小窗已经开着，只换内容。
@@ -217,7 +240,7 @@ pub async fn submit_input(app: &AppHandle, text: &str) {
         ..Snapshot::default()
     });
     publish(app, &session.snapshot());
-    translate(app, task, text, true).await;
+    translate(app, task, text, Reuse::SameEngine).await;
 }
 
 /// 更新小窗内容，返回任务是否仍然有效。
@@ -246,8 +269,8 @@ pub fn fail(app: &AppHandle, task: u64, message: String) {
     });
 }
 
-/// 翻译并显示，同时存进翻译记录。`reuse` 为 true 时优先用以前的译文，不再发请求。
-pub async fn translate(app: &AppHandle, task: u64, text: &str, reuse: bool) {
+/// 翻译并显示，同时存进翻译记录。`reuse` 决定能不能用以前的译文。
+pub async fn translate(app: &AppHandle, task: u64, text: &str, reuse: Reuse) {
     let engines = app.state::<Engines>();
     let db = app.state::<Db>();
     let target = app
@@ -273,16 +296,17 @@ pub async fn translate(app: &AppHandle, task: u64, text: &str, reuse: bool) {
     };
     notify(app);
     let (record_id, saved) = recorded.map_or((None, None), |r| (Some(r.id), r.saved));
-    if let Some((engine, translated)) = saved.filter(|_| reuse) {
-        return done(&engine, translated);
-    }
-
     let id = app.state::<Settings>().get().translator;
     let engine = engines.pick(&id);
+    if let Some((by, translated)) = saved.filter(|(by, _)| reuse.allows(by, engine.id())) {
+        return done(&by, translated);
+    }
+
     update(app, task, |s| {
         s.phase = Phase::Translating;
         s.engine = engine.name().to_owned();
         s.error.clear();
+        s.needs_key = false;
         s.translated.clear();
     });
 
@@ -301,7 +325,12 @@ pub async fn translate(app: &AppHandle, task: u64, text: &str, reuse: bool) {
             if let Error::Network(detail) = &err {
                 log::warn!("translate via {} failed: {detail}", engine.id());
             }
-            fail(app, task, err.to_string());
+            let needs_key = matches!(err, Error::MissingKey | Error::InvalidKey);
+            update(app, task, |s| {
+                s.phase = Phase::Failed;
+                s.error = err.to_string();
+                s.needs_key = needs_key;
+            });
         }
     }
 }
@@ -314,7 +343,7 @@ pub async fn translate_again(app: &AppHandle) {
         (state.task, state.snapshot.original.clone())
     };
     if !text.is_empty() {
-        translate(app, task, &text, false).await;
+        translate(app, task, &text, Reuse::Never).await;
     }
 }
 
@@ -344,6 +373,14 @@ mod tests {
 
         session.update(new, |s| s.editable = true);
         assert!(session.change_target(Some(Lang::Ko)).is_none());
+    }
+
+    #[test]
+    fn switching_engine_retranslates_but_records_open_as_saved() {
+        assert!(Reuse::SameEngine.allows("glm", "glm"));
+        assert!(!Reuse::SameEngine.allows("microsoft", "glm"));
+        assert!(Reuse::Any.allows("microsoft", "glm"));
+        assert!(!Reuse::Never.allows("glm", "glm"));
     }
 
     #[test]

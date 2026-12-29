@@ -4,3 +4,4 @@ pub mod menu;
 pub mod panel;
 pub mod popup;
 pub mod shortcut;
+pub mod translator;

@@ -1,6 +1,7 @@
 //! 翻译层。加一个新引擎 = 新建一个文件实现 [`Translator`]，再在 [`Engines::new`] 里登记。
 //! 用哪个由配置 `translator`（引擎 id）决定，其他代码不用改。
 
+mod glm;
 mod microsoft;
 
 use std::fmt;
@@ -8,6 +9,9 @@ use std::fmt;
 use async_trait::async_trait;
 
 use crate::core::language::Lang;
+
+/// 按引擎 id 取用户的 API Key。存取由平台层负责，这一层不关心存在哪。
+pub type KeySource = fn(&str) -> Option<String>;
 
 /// 单次翻译的长度上限（字符）。小窗里也读不了更长的，还能避免误把整份日志发出去。
 const MAX_CHARS: usize = 20_000;
@@ -22,6 +26,16 @@ pub trait Translator: Send + Sync {
     fn id(&self) -> &'static str;
     /// 显示给用户的名字。原文会发给谁，界面上要写清楚。
     fn name(&self) -> &'static str;
+    /// 选择引擎时的一句话说明。
+    fn description(&self) -> &'static str;
+    /// 需要用户自己的 API Key 时，返回申请 Key 的网址。
+    fn key_url(&self) -> Option<&'static str> {
+        None
+    }
+    /// 试一下 Key 能不能用。
+    async fn verify(&self, _key: &str) -> Result<(), Error> {
+        Ok(())
+    }
     /// 原文语言由引擎自己识别；换行要原样保留。
     async fn translate(&self, text: &str, target: Lang) -> Result<String, Error>;
 }
@@ -30,6 +44,8 @@ pub trait Translator: Send + Sync {
 #[derive(Debug)]
 pub enum Error {
     TooLong,
+    MissingKey,
+    InvalidKey,
     Network(String),
     RateLimited,
     Service(String),
@@ -39,6 +55,8 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::TooLong => write!(f, "文字太长，一次最多翻译 {MAX_CHARS} 个字符"),
+            Error::MissingKey => write!(f, "还没有填写 API Key"),
+            Error::InvalidKey => write!(f, "API Key 无效或已过期，请重新填写"),
             Error::Network(_) => write!(f, "连不上翻译服务，请检查网络后重试"),
             Error::RateLimited => write!(f, "请求太频繁，请稍后重试"),
             Error::Service(detail) => write!(f, "翻译服务出错：{detail}"),
@@ -68,9 +86,16 @@ fn http_client() -> reqwest::Result<reqwest::Client> {
 pub struct Engines(Vec<Box<dyn Translator>>);
 
 impl Engines {
-    pub fn new() -> anyhow::Result<Self> {
+    pub fn new(keys: KeySource) -> anyhow::Result<Self> {
         let http = http_client()?;
-        Ok(Self(vec![Box::new(microsoft::Microsoft::new(http))]))
+        Ok(Self(vec![
+            Box::new(microsoft::Microsoft::new(http.clone())),
+            Box::new(glm::Glm::new(http, keys)),
+        ]))
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &dyn Translator> {
+        self.0.iter().map(|engine| engine.as_ref())
     }
 
     /// 按 id 找引擎，配置里写错或引擎已下线时用第一个。
@@ -88,6 +113,39 @@ impl Engines {
 }
 
 #[cfg(test)]
+mod testing {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::thread::JoinHandle;
+    use std::time::Duration;
+
+    /// 只应答一次的本地假服务。返回地址；线程结束时给出收到的请求。
+    pub fn serve_once(status: &str, body: &str) -> (String, JoinHandle<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}/", listener.local_addr().unwrap());
+        let reply = format!(
+            "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_millis(200)))
+                .unwrap();
+            // 请求头和正文可能分几次到，读到没有新数据为止
+            let mut request = Vec::new();
+            let mut buffer = [0; 4096];
+            while let Ok(n @ 1..) = stream.read(&mut buffer) {
+                request.extend_from_slice(&buffer[..n]);
+            }
+            stream.write_all(reply.as_bytes()).unwrap();
+            String::from_utf8_lossy(&request).into_owned()
+        });
+        (endpoint, server)
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -101,6 +159,9 @@ mod tests {
         fn name(&self) -> &'static str {
             "回声"
         }
+        fn description(&self) -> &'static str {
+            ""
+        }
         async fn translate(&self, text: &str, target: Lang) -> Result<String, Error> {
             Ok(format!("{}:{text}", target.id()))
         }
@@ -108,7 +169,7 @@ mod tests {
 
     #[test]
     fn picks_by_id_and_falls_back_to_first() {
-        let mut engines = Engines::new().unwrap();
+        let mut engines = Engines::new(|_| None).unwrap();
         engines.0.push(Box::new(Echo));
         assert_eq!(engines.pick("echo").name(), "回声");
         assert_eq!(engines.pick("gone").id(), "microsoft");

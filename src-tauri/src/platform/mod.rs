@@ -106,6 +106,14 @@ pub trait Platform {
     /// 本地识别图片里的文字，返回逐行结果。会阻塞
     fn recognize_text(png: &Path) -> anyhow::Result<Vec<TextLine>>;
 
+    // ---- 密钥与网页 ----
+    /// 读取用户的密钥，没存过返回 None。存在系统的密钥库里，不写进配置文件
+    fn secret(name: &str) -> anyhow::Result<Option<String>>;
+    /// None 表示删除
+    fn set_secret(name: &str, value: Option<&str>) -> anyhow::Result<()>;
+    /// 用默认浏览器打开网页
+    fn open_url(url: &str);
+
     // ---- 开机自动启动 ----
     fn autostart() -> Autostart;
     fn set_autostart(enabled: bool) -> anyhow::Result<()>;

@@ -585,7 +585,8 @@ kbd + kbd {
 
 /* ---------- 修改快捷键窗口 ---------- */
 
-html[data-view="shortcut"] body {
+html[data-view="shortcut"] body,
+html[data-view="translator"] body {
   background: var(--sheet-bg);
 }
 
@@ -633,6 +634,51 @@ html[data-view="shortcut"] body {
   background: var(--sheet-bg);
   font-size: 14px;
   line-height: 26px;
+}
+
+.engine-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 14px;
+  border: 1.5px solid var(--border);
+  border-radius: 12px;
+  background: var(--card-bg);
+  text-align: left;
+}
+
+.engine-row.active {
+  border-color: var(--accent);
+}
+
+.engine-row span {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.engine-key {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.engine-key input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  outline: none;
+  background: var(--card-bg);
+  color: var(--text);
+  font: inherit;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.engine-key input:focus {
+  border-color: var(--accent);
 }
 
 .settings-hint {

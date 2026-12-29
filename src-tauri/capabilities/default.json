@@ -2,6 +2,6 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "各窗口只需要事件监听与核心 API；业务能力都走自定义 command",
-  "windows": ["main", "popup", "shortcut"],
+  "windows": ["main", "popup", "shortcut", "translator"],
   "permissions": ["core:default"]
 }

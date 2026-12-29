@@ -5,6 +5,7 @@ mod dialog;
 mod overlay;
 mod paste;
 mod screen;
+mod secret;
 
 use std::path::Path;
 
@@ -137,6 +138,21 @@ impl Platform for MacOs {
     }
     fn recognize_text(png: &Path) -> anyhow::Result<Vec<TextLine>> {
         screen::recognize_text(png)
+    }
+
+    fn secret(name: &str) -> anyhow::Result<Option<String>> {
+        secret::get(name)
+    }
+    fn set_secret(name: &str, value: Option<&str>) -> anyhow::Result<()> {
+        secret::set(name, value)
+    }
+    fn open_url(url: &str) {
+        if let Err(err) = std::process::Command::new("/usr/bin/open")
+            .arg(url)
+            .status()
+        {
+            log::warn!("open {url} failed: {err}");
+        }
     }
 
     fn autostart() -> Autostart {

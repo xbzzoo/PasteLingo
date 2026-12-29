@@ -7,6 +7,7 @@ import {
   getSession,
   hidePopup,
   openScreenAccessSettings,
+  openTranslatorSettings,
   resizePopup,
   setTarget,
   type Session,
@@ -201,6 +202,15 @@ function Content(props: {
               onClick={() => void openScreenAccessSettings()}
             >
               打开系统设置
+            </button>
+          ) : null}
+          {session.needsKey ? (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => void openTranslatorSettings()}
+            >
+              设置翻译服务
             </button>
           ) : null}
           {session.original ? (

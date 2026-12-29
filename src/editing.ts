@@ -9,10 +9,13 @@ import { primaryPressed } from "./environment";
  */
 export function handleEditingKey(
   event: KeyboardEvent,
-  input: HTMLTextAreaElement,
+  input: HTMLTextAreaElement | HTMLInputElement,
 ): boolean {
   if (!primaryPressed(event) || document.activeElement !== input) return false;
-  const selected = input.value.slice(input.selectionStart, input.selectionEnd);
+  const selected = input.value.slice(
+    input.selectionStart ?? 0,
+    input.selectionEnd ?? 0,
+  );
 
   switch (event.key.toLowerCase()) {
     case "v":

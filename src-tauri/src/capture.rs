@@ -10,7 +10,7 @@ use crate::clipboard;
 use crate::core::paragraph;
 use crate::db::Db;
 use crate::platform::{Os, Platform};
-use crate::session::{self, Phase, Snapshot};
+use crate::session::{self, Phase, Reuse, Snapshot};
 use crate::ui::{panel, popup};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,7 +93,7 @@ async fn recognize(app: &AppHandle, image: PathBuf, mode: Mode) -> anyhow::Resul
     match mode {
         Mode::Translate => {
             session::set_original(app, task, &text, Phase::Translating);
-            session::translate(app, task, &text, true).await;
+            session::translate(app, task, &text, Reuse::SameEngine).await;
         }
         Mode::Text => {
             clipboard::copy_new_text(app, &text)?;

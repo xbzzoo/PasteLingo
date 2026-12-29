@@ -78,6 +78,10 @@ impl Translator for Microsoft {
         "微软翻译"
     }
 
+    fn description(&self) -> &'static str {
+        "免费，不用注册，速度快"
+    }
+
     /// 每行作为一条发送，换行和空行就能原样保留。
     async fn translate(&self, text: &str, target: Lang) -> Result<String, Error> {
         let lines: Vec<&str> = text.lines().collect();
@@ -91,24 +95,11 @@ impl Translator for Microsoft {
 
 #[cfg(test)]
 mod tests {
-    use std::io::{Read, Write};
-    use std::net::TcpListener;
-
+    use super::super::testing::serve_once;
     use super::*;
 
-    /// 只应答一次的本地假服务。
     fn against(status: &str, body: &str, text: &str) -> Result<String, Error> {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let endpoint = format!("http://{}/", listener.local_addr().unwrap());
-        let reply = format!(
-            "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-            body.len()
-        );
-        let server = std::thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            let _ = stream.read(&mut [0; 4096]);
-            stream.write_all(reply.as_bytes()).unwrap();
-        });
+        let (endpoint, server) = serve_once(status, body);
         let http = Client::builder().no_proxy().build().unwrap();
         let result = tauri::async_runtime::block_on(
             Microsoft { http, endpoint }.translate(text, Lang::ZhHans),

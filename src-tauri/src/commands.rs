@@ -10,13 +10,14 @@ use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 use crate::capture;
 use crate::clipboard::{self, UPDATED_EVENT};
-use crate::config::{Action, Period, Settings, Shortcuts};
+use crate::config::{Action, Config, Period, Settings, Shortcuts};
 use crate::core::accelerator::Keycaps;
 use crate::core::language::{self, Lang};
 use crate::db::{now_ms, Cursor, Db, Filter, ItemView, Search, TranslationView};
 use crate::platform::{Os, Platform};
 use crate::session::{self, Session, Snapshot};
-use crate::ui::{menu, panel, popup, shortcut};
+use crate::translate::{Engines, Error, Translator};
+use crate::ui::{menu, panel, popup, shortcut, translator};
 
 type CmdResult<T> = Result<T, String>;
 
@@ -298,6 +299,106 @@ pub fn resize_popup(app: AppHandle, height: f64) -> CmdResult<()> {
 #[tauri::command]
 pub fn open_screen_access_settings() {
     Os::open_screen_access_settings();
+}
+
+// ---- 翻译服务 ----
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineInfo {
+    id: &'static str,
+    name: &'static str,
+    description: &'static str,
+    needs_key: bool,
+    /// 已存过 Key。Key 本身不给前端
+    has_key: bool,
+}
+
+#[derive(Serialize)]
+pub struct TranslatorInfo {
+    current: &'static str,
+    engines: Vec<EngineInfo>,
+}
+
+/// 从小窗打开「翻译服务」窗口。
+#[tauri::command]
+pub fn open_translator_settings(app: AppHandle) -> CmdResult<()> {
+    popup::hide(&app).map_err(to_msg)?;
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        if let Err(err) = translator::open_window(&handle) {
+            log::error!("open translator window failed: {err:#}");
+        }
+    })
+    .map_err(|err| to_msg(err.into()))
+}
+
+#[tauri::command]
+pub async fn get_translators(app: AppHandle) -> CmdResult<TranslatorInfo> {
+    let engines = app.state::<Engines>();
+    let info = |engine: &dyn Translator| -> anyhow::Result<EngineInfo> {
+        let needs_key = engine.key_url().is_some();
+        Ok(EngineInfo {
+            id: engine.id(),
+            name: engine.name(),
+            description: engine.description(),
+            needs_key,
+            has_key: needs_key && Os::secret(engine.id())?.is_some(),
+        })
+    };
+    Ok(TranslatorInfo {
+        current: engines.pick(&app.state::<Settings>().get().translator).id(),
+        engines: engines
+            .iter()
+            .map(info)
+            .collect::<Result<_, _>>()
+            .map_err(to_msg)?,
+    })
+}
+
+/// 选用一个引擎。`key` 为空表示沿用已存的；填了新的先验证，能用才保存。
+#[tauri::command]
+pub async fn save_translator(app: AppHandle, id: String, key: String) -> Result<(), String> {
+    let engines = app.state::<Engines>();
+    let engine = engines.pick(&id);
+    if engine.key_url().is_some() {
+        if !key.is_empty() {
+            match engine.verify(&key).await {
+                // 服务忙不代表 Key 有问题
+                Ok(()) | Err(Error::RateLimited) => {}
+                Err(err) => return Err(err.to_string()),
+            }
+            Os::set_secret(engine.id(), Some(&key)).map_err(to_msg)?;
+        } else if Os::secret(engine.id()).map_err(to_msg)?.is_none() {
+            return Err(Error::MissingKey.to_string());
+        }
+    }
+    let id = engine.id().to_owned();
+    app.state::<Settings>().update(|c| c.translator = id);
+    menu::refresh_translator(&app);
+    Ok(())
+}
+
+/// 删除已存的 Key。正在用这个引擎的话换回默认的。
+#[tauri::command]
+pub async fn delete_translator_key(app: AppHandle, id: String) -> CmdResult<()> {
+    let engine = app.state::<Engines>().pick(&id).id();
+    Os::set_secret(engine, None).map_err(to_msg)?;
+    app.state::<Settings>().update(|c| {
+        if c.translator == engine {
+            c.translator = Config::default().translator;
+        }
+    });
+    menu::refresh_translator(&app);
+    Ok(())
+}
+
+/// 打开申请 Key 的网页。
+#[tauri::command]
+pub async fn open_key_page(app: AppHandle, id: String) {
+    if let Some(url) = app.state::<Engines>().pick(&id).key_url() {
+        Os::open_url(url);
+    }
 }
 
 // ---- 快捷键 ----

@@ -11,7 +11,7 @@ use tauri::menu::{
 use tauri::tray::{TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, LogicalPosition, Manager, Wry};
 
-use super::{panel, shortcut};
+use super::{panel, shortcut, translator};
 use crate::capture::{self, Mode};
 use crate::clipboard::UPDATED_EVENT;
 use crate::config::{Action, Config, Period, Settings};
@@ -20,6 +20,7 @@ use crate::core::language::{self, Lang};
 use crate::db::{now_ms, Db, Records};
 use crate::platform::{Autostart, Os, Platform};
 use crate::session;
+use crate::translate::Engines;
 
 /// 显示范围变了，前端回到第一页重新加载。
 pub const SETTINGS_EVENT: &str = "settings://changed";
@@ -127,6 +128,8 @@ pub struct AppMenu {
     periods: Vec<(Period, CheckMenuItem<Wry>)>,
     /// 目标语言，None 为自动
     targets: Vec<(Option<Lang>, CheckMenuItem<Wry>)>,
+    /// 当前翻译服务，点开可更换
+    translator: MenuItem<Wry>,
     usage: MenuItem<Wry>,
     sound: CheckMenuItem<Wry>,
     show_tray: CheckMenuItem<Wry>,
@@ -153,6 +156,8 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let clean_clipboard = clean_menu(app, Records::Clipboard)?;
     let clean_translations = clean_menu(app, Records::Translation)?;
 
+    let translator_item =
+        MenuItem::with_id(app, "translator", translator_label(app), true, None::<&str>)?;
     let target_menu = Submenu::new(app, "翻译成", true)?;
     let targets = std::iter::once(None)
         .chain(Lang::ALL.map(Some))
@@ -251,6 +256,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
             action(Action::CaptureTranslate),
             action(Action::InputTranslate),
             &target_menu,
+            &translator_item,
             &open_translations,
             &clean_translations,
             &separator()?,
@@ -265,6 +271,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     panel_menu.append_items(&[
         &separator()?,
         &target_menu,
+        &translator_item,
         &separator()?,
         &usage,
         &clean_clipboard,
@@ -291,6 +298,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         panel_menu,
         periods,
         targets,
+        translator: translator_item,
         usage,
         sound,
         show_tray,
@@ -371,6 +379,22 @@ pub fn refresh_shortcut(app: &AppHandle) {
     apply_tray_visibility(app, &config);
 }
 
+fn translator_label(app: &AppHandle) -> String {
+    let id = app.state::<Settings>().get().translator;
+    format!("翻译服务：{}", app.state::<Engines>().pick(&id).name())
+}
+
+/// 换了翻译服务后更新菜单文字。
+pub fn refresh_translator(app: &AppHandle) {
+    if let Err(err) = app
+        .state::<AppMenu>()
+        .translator
+        .set_text(translator_label(app))
+    {
+        log::warn!("update translator menu item failed: {err}");
+    }
+}
+
 fn action_id(action: Action) -> &'static str {
     match action {
         Action::Panel => "open",
@@ -411,6 +435,11 @@ fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
         }
         "tray" => toggle_tray(app),
         "autostart" => toggle_autostart(app),
+        "translator" => {
+            if let Err(err) = translator::open_window(app) {
+                log::error!("open translator window failed: {err:#}");
+            }
+        }
         "shortcut" => {
             if let Err(err) = shortcut::open_window(app) {
                 log::error!("open shortcut window failed: {err:#}");
