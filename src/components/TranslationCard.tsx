@@ -1,5 +1,6 @@
 import type { CSSProperties, MouseEvent } from "react";
 import type { Translation } from "../api";
+import { languageName } from "../environment";
 import { relativeTime } from "../itemType";
 import { highlight } from "./highlight";
 import { TypeIcon } from "./TypeIcon";
@@ -36,7 +37,7 @@ export function TranslationCard(props: TranslationCardProps) {
       <div className="card-head">
         <span className="card-type">
           <TypeIcon type="translation" />
-          翻译
+          译成{languageName(item.target)}
         </span>
         <span className="card-time">{relativeTime(item.updatedAt)}</span>
         <button

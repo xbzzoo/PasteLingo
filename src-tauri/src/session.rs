@@ -9,7 +9,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::clipboard::UPDATED_EVENT;
 use crate::config::Settings;
-use crate::core::language;
+use crate::core::language::{self, Lang};
 use crate::db::Db;
 use crate::translate::{self, Engines, Error};
 use crate::ui::{menu, popup};
@@ -40,6 +40,8 @@ pub struct Snapshot {
     pub phase: Phase,
     /// 原文是用户输入的，显示成输入框，可以改了再翻
     pub editable: bool,
+    /// 小窗里选中的目标语言，None 为自动
+    pub target: Option<Lang>,
     pub original: String,
     pub translated: String,
     /// 译文由谁提供
@@ -90,6 +92,29 @@ impl Session {
         Some(state.snapshot.clone())
     }
 
+    /// 换目标语言。需要重翻时返回新任务和原文：换了编号，旧语言晚到的译文就不会盖上来。
+    fn change_target(&self, target: Option<Lang>) -> Option<(u64, String)> {
+        let mut state = self.lock();
+        state.snapshot.target = target;
+        state.snapshot.version += 1;
+        let snapshot = &state.snapshot;
+        let translating = matches!(
+            snapshot.phase,
+            Phase::Translating | Phase::Translated | Phase::Failed
+        );
+        if snapshot.editable || !translating || snapshot.original.is_empty() {
+            return None;
+        }
+        state.task += 1;
+        Some((state.task, state.snapshot.original.clone()))
+    }
+
+    /// 任务对应的目标语言；任务已过期时返回 None。
+    fn target(&self, task: u64) -> Option<Option<Lang>> {
+        let state = self.lock();
+        (state.task == task).then_some(state.snapshot.target)
+    }
+
     /// 小窗关了：还在跑的任务不再更新界面。
     pub fn close(&self) {
         self.lock().task += 1;
@@ -115,12 +140,20 @@ pub fn open(app: &AppHandle, snapshot: Snapshot) -> anyhow::Result<u64> {
     Ok(task)
 }
 
+/// 新内容的初始状态，目标语言用用户的设置。
+pub fn fresh(app: &AppHandle) -> Snapshot {
+    Snapshot {
+        target: app.state::<Settings>().get().target,
+        ..Snapshot::default()
+    }
+}
+
 /// 打开空的输入框。上次输入的内容由前端保留。
 pub fn open_input(app: &AppHandle) {
     let snapshot = Snapshot {
         phase: Phase::Input,
         editable: true,
-        ..Snapshot::default()
+        ..fresh(app)
     };
     if let Err(err) = open(app, snapshot) {
         log::error!("open input failed: {err:#}");
@@ -132,11 +165,41 @@ pub async fn open_text(app: &AppHandle, text: &str) -> anyhow::Result<()> {
     let snapshot = Snapshot {
         phase: Phase::Translating,
         original: text.to_owned(),
-        ..Snapshot::default()
+        ..fresh(app)
     };
     let task = open(app, snapshot)?;
     translate(app, task, text, true).await;
     Ok(())
+}
+
+/// 打开一条翻译记录。它译成的语言与现在的设置不同时，以记录为准，不改设置。
+pub async fn open_record(app: &AppHandle, text: &str, target: &str) -> anyhow::Result<()> {
+    let mut snapshot = Snapshot {
+        phase: Phase::Translating,
+        original: text.to_owned(),
+        ..fresh(app)
+    };
+    let current = snapshot
+        .target
+        .unwrap_or_else(|| language::target_for(text));
+    if let Some(lang) = Lang::from_id(target).filter(|lang| *lang != current) {
+        snapshot.target = Some(lang);
+    }
+    let task = open(app, snapshot)?;
+    translate(app, task, text, true).await;
+    Ok(())
+}
+
+/// 在小窗里换目标语言。截图和历史记录立刻按新语言重翻；
+/// 输入框里的文字可能已经改过，由前端拿着最新的内容重新提交。
+pub async fn change_target(app: &AppHandle, target: Option<Lang>) {
+    let session = app.state::<Session>();
+    let Some((task, text)) = session.change_target(target) else {
+        publish(app, &session.snapshot());
+        return;
+    };
+    publish(app, &session.snapshot());
+    translate(app, task, &text, true).await;
 }
 
 /// 翻译输入框里的文字。小窗已经开着，只换内容。
@@ -149,6 +212,7 @@ pub async fn submit_input(app: &AppHandle, text: &str) {
     let task = session.begin(Snapshot {
         phase: Phase::Translating,
         editable: true,
+        target: session.snapshot().target,
         original: text.to_owned(),
         ..Snapshot::default()
     });
@@ -186,7 +250,11 @@ pub fn fail(app: &AppHandle, task: u64, message: String) {
 pub async fn translate(app: &AppHandle, task: u64, text: &str, reuse: bool) {
     let engines = app.state::<Engines>();
     let db = app.state::<Db>();
-    let target = language::target_for(text);
+    let target = app
+        .state::<Session>()
+        .target(task)
+        .unwrap_or_else(|| app.state::<Settings>().get().target)
+        .unwrap_or_else(|| language::target_for(text));
     let done = |engine: &str, translated: String| {
         let engine = engines.pick(engine).name().to_owned();
         update(app, task, |s| {
@@ -253,6 +321,30 @@ pub async fn translate_again(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn changing_target_retranslates_only_when_there_is_a_translation() {
+        let session = Session::default();
+        let task = session.begin(Snapshot::default());
+        assert!(session.change_target(Some(Lang::Ja)).is_none(), "还在识别");
+        assert_eq!(
+            session.target(task),
+            Some(Some(Lang::Ja)),
+            "识别完按新语言翻"
+        );
+
+        session.update(task, |s| {
+            s.phase = Phase::Translating;
+            s.original = "hi".into();
+        });
+        let (new, text) = session.change_target(None).unwrap();
+        assert_eq!(text, "hi");
+        assert!(session.update(task, |_| {}).is_none(), "旧语言的结果作废");
+        assert_eq!(session.target(new), Some(None));
+
+        session.update(new, |s| s.editable = true);
+        assert!(session.change_target(Some(Lang::Ko)).is_none());
+    }
 
     #[test]
     fn stale_task_cannot_touch_new_content() {

@@ -1,21 +1,105 @@
 //! 语言与翻译方向。
 
+use serde::{Deserialize, Serialize};
+
 /// 目标语言。加新语言时在这里加一项，各翻译引擎自己把它映射成接口要的代码。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Lang {
+    #[serde(rename = "zh-Hans")]
     ZhHans,
+    #[serde(rename = "zh-Hant")]
+    ZhHant,
+    #[serde(rename = "en")]
     En,
+    #[serde(rename = "ja")]
+    Ja,
+    #[serde(rename = "ko")]
+    Ko,
+    #[serde(rename = "fr")]
+    Fr,
+    #[serde(rename = "de")]
+    De,
+    #[serde(rename = "es")]
+    Es,
+    #[serde(rename = "pt")]
+    Pt,
+    #[serde(rename = "ru")]
+    Ru,
+    #[serde(rename = "it")]
+    It,
+    #[serde(rename = "ar")]
+    Ar,
+    #[serde(rename = "th")]
+    Th,
+    #[serde(rename = "vi")]
+    Vi,
 }
 
 impl Lang {
-    /// 存进数据库的标识，定下来就不能改。
+    /// 按菜单里的显示顺序。
+    pub const ALL: [Lang; 14] = [
+        Lang::ZhHans,
+        Lang::ZhHant,
+        Lang::En,
+        Lang::Ja,
+        Lang::Ko,
+        Lang::Fr,
+        Lang::De,
+        Lang::Es,
+        Lang::Pt,
+        Lang::Ru,
+        Lang::It,
+        Lang::Ar,
+        Lang::Th,
+        Lang::Vi,
+    ];
+
+    /// 存进数据库和配置的标识，定下来就不能改。与 serde 的名字相同。
     pub fn id(self) -> &'static str {
         match self {
             Lang::ZhHans => "zh-Hans",
+            Lang::ZhHant => "zh-Hant",
             Lang::En => "en",
+            Lang::Ja => "ja",
+            Lang::Ko => "ko",
+            Lang::Fr => "fr",
+            Lang::De => "de",
+            Lang::Es => "es",
+            Lang::Pt => "pt",
+            Lang::Ru => "ru",
+            Lang::It => "it",
+            Lang::Ar => "ar",
+            Lang::Th => "th",
+            Lang::Vi => "vi",
         }
     }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Lang::ZhHans => "简体中文",
+            Lang::ZhHant => "繁体中文",
+            Lang::En => "英语",
+            Lang::Ja => "日语",
+            Lang::Ko => "韩语",
+            Lang::Fr => "法语",
+            Lang::De => "德语",
+            Lang::Es => "西班牙语",
+            Lang::Pt => "葡萄牙语",
+            Lang::Ru => "俄语",
+            Lang::It => "意大利语",
+            Lang::Ar => "阿拉伯语",
+            Lang::Th => "泰语",
+            Lang::Vi => "越南语",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|lang| lang.id() == id)
+    }
 }
+
+/// 用户没有指定目标语言时的选项名，规则见 [`target_for`]。
+pub const AUTO_NAME: &str = "自动（中英互译）";
 
 /// 日语独有的字形，简体和繁体中文都不用。没有假名的日语（`営業時間`）靠它认出来。
 /// 中文里也会出现的不收，如 `浜`（沙家浜）、`国`、`会`。
@@ -55,6 +139,14 @@ pub fn target_for(text: &str) -> Lang {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ids_match_serde_and_are_unique() {
+        for lang in Lang::ALL {
+            assert_eq!(serde_json::to_value(lang).unwrap(), lang.id());
+            assert_eq!(Lang::from_id(lang.id()), Some(lang));
+        }
+    }
 
     #[test]
     fn everything_but_chinese_goes_to_chinese() {

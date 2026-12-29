@@ -12,6 +12,7 @@ use crate::capture;
 use crate::clipboard::{self, UPDATED_EVENT};
 use crate::config::{Action, Period, Settings, Shortcuts};
 use crate::core::accelerator::Keycaps;
+use crate::core::language::{self, Lang};
 use crate::db::{now_ms, Cursor, Db, Filter, ItemView, Search, TranslationView};
 use crate::platform::{Os, Platform};
 use crate::session::{self, Session, Snapshot};
@@ -186,12 +187,20 @@ async fn finish_paste(app: &AppHandle, auto_paste: bool) -> CmdResult<()> {
     Ok(())
 }
 
-/// 前端需要的平台信息：按键怎么显示、主修饰键是哪个。
+/// 前端启动时取一次的固定信息：按键怎么显示、主修饰键是哪个、能译成哪些语言。
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Environment {
     keycaps: Keycaps,
     primary_is_meta: bool,
+    /// 目标语言选项。自动的 id 为 null
+    languages: Vec<Language>,
+}
+
+#[derive(Serialize)]
+pub struct Language {
+    id: Option<Lang>,
+    name: &'static str,
 }
 
 #[tauri::command]
@@ -199,6 +208,13 @@ pub fn get_environment() -> Environment {
     Environment {
         keycaps: Os::KEYCAPS,
         primary_is_meta: Os::PRIMARY_IS_META,
+        languages: std::iter::once(None)
+            .chain(Lang::ALL.map(Some))
+            .map(|id| Language {
+                id,
+                name: id.map_or(language::AUTO_NAME, Lang::name),
+            })
+            .collect(),
     }
 }
 
@@ -225,7 +241,7 @@ pub async fn open_translation(app: AppHandle, id: String) -> CmdResult<()> {
         .map_err(to_msg)?
         .ok_or_else(|| "这条记录已不存在".to_owned())?;
     panel::hide(&app).map_err(to_msg)?;
-    session::open_text(&app, &record.original)
+    session::open_record(&app, &record.original, &record.target)
         .await
         .map_err(to_msg)
 }
@@ -234,6 +250,13 @@ pub async fn open_translation(app: AppHandle, id: String) -> CmdResult<()> {
 #[tauri::command]
 pub async fn translate_again(app: AppHandle) {
     session::translate_again(&app).await;
+}
+
+/// 在小窗里换目标语言，并记住选择。
+#[tauri::command]
+pub async fn set_target(app: AppHandle, target: Option<Lang>) {
+    menu::set_target(&app, target);
+    session::change_target(&app, target).await;
 }
 
 /// 翻译输入框里的文字。

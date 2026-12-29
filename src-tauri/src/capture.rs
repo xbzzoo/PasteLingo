@@ -64,7 +64,7 @@ fn show_error(app: &AppHandle, error: String, needs_screen_access: bool) {
         phase: Phase::Failed,
         error,
         needs_screen_access,
-        ..Snapshot::default()
+        ..session::fresh(app)
     };
     if let Err(err) = session::open(app, snapshot) {
         log::error!("show error failed: {err:#}");
@@ -72,7 +72,7 @@ fn show_error(app: &AppHandle, error: String, needs_screen_access: bool) {
 }
 
 async fn recognize(app: &AppHandle, image: PathBuf, mode: Mode) -> anyhow::Result<()> {
-    let task = session::open(app, Snapshot::default())?;
+    let task = session::open(app, session::fresh(app))?;
     let text = tauri::async_runtime::spawn_blocking(move || {
         Os::recognize_text(&image).map(paragraph::merge)
     })

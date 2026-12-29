@@ -8,12 +8,13 @@ import {
   hidePopup,
   openScreenAccessSettings,
   resizePopup,
+  setTarget,
   type Session,
   translateAgain,
   translateInput,
 } from "./api";
 import { handleEditingKey } from "./editing";
-import { primaryPressed } from "./environment";
+import { languages, primaryPressed } from "./environment";
 
 /** 翻译小窗。内容全部来自 Rust 的 Session，这里不保存业务状态 */
 export function Popup() {
@@ -108,6 +109,12 @@ export function Popup() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [result, draft, upToDate]);
 
+  const changeTarget = async (target: string | null) => {
+    await setTarget(target);
+    // 输入框里的字可能改过还没提交，拿最新的翻；刚打开、还没翻过时只换语言
+    if (editable && session?.phase !== "input") await translateInput(draft);
+  };
+
   return (
     <div ref={rootRef} className="popup">
       {editable ? (
@@ -123,14 +130,26 @@ export function Popup() {
           onChange={(event) => setDraft(event.target.value)}
         />
       ) : null}
-      {session && session.phase !== "input" ? (
-        <Content session={session} result={result} />
+      {session ? (
+        <Content
+          session={session}
+          result={result}
+          onChangeTarget={(target) => {
+            inputRef.current?.focus();
+            void changeTarget(target);
+          }}
+        />
       ) : null}
     </div>
   );
 }
 
-function Content({ session, result }: { session: Session; result: string }) {
+function Content(props: {
+  session: Session;
+  result: string;
+  onChangeTarget: (target: string | null) => void;
+}) {
+  const { session, result, onChangeTarget } = props;
   const { phase } = session;
   const busy = phase === "recognizing" || phase === "translating";
 
@@ -138,6 +157,20 @@ function Content({ session, result }: { session: Session; result: string }) {
     <>
       <header className="popup-head">
         <span className="popup-title">{title(session)}</span>
+        {phase === "failed" && !session.original ? null : (
+          <select
+            className="popup-target"
+            title="翻译成"
+            value={session.target ?? ""}
+            onChange={(event) => onChangeTarget(event.target.value || null)}
+          >
+            {languages().map(({ id, name }) => (
+              <option key={id ?? ""} value={id ?? ""}>
+                {name}
+              </option>
+            ))}
+          </select>
+        )}
         {phase === "recognized" ? (
           <button type="button" className="btn" onClick={() => void translateAgain()}>
             翻译
@@ -192,7 +225,7 @@ function title(session: Session): string {
     case "recognizing":
       return "正在识别文字";
     case "input":
-      return "";
+      return "翻译成";
     case "translating":
       return session.engine ? `正在用${session.engine}翻译` : "正在翻译";
     case "translated":

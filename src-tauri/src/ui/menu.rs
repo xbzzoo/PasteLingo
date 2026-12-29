@@ -16,6 +16,7 @@ use crate::capture::{self, Mode};
 use crate::clipboard::UPDATED_EVENT;
 use crate::config::{Action, Config, Period, Settings};
 use crate::core::accelerator;
+use crate::core::language::{self, Lang};
 use crate::db::{now_ms, Db, Records};
 use crate::platform::{Autostart, Os, Platform};
 use crate::session;
@@ -79,6 +80,10 @@ impl Age {
     }
 }
 
+fn target_id(target: Option<Lang>) -> String {
+    format!("target:{}", target.map_or("auto", Lang::id))
+}
+
 fn clean_id(records: Records, age: Age) -> String {
     let records = match records {
         Records::Clipboard => "clipboard",
@@ -120,6 +125,8 @@ fn clean_menu(app: &AppHandle, records: Records) -> tauri::Result<Submenu<Wry>> 
 pub struct AppMenu {
     panel_menu: Menu<Wry>,
     periods: Vec<(Period, CheckMenuItem<Wry>)>,
+    /// 目标语言，None 为自动
+    targets: Vec<(Option<Lang>, CheckMenuItem<Wry>)>,
     usage: MenuItem<Wry>,
     sound: CheckMenuItem<Wry>,
     show_tray: CheckMenuItem<Wry>,
@@ -145,6 +152,22 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let usage = MenuItem::with_id(app, "usage", "已占用 …", false, None::<&str>)?;
     let clean_clipboard = clean_menu(app, Records::Clipboard)?;
     let clean_translations = clean_menu(app, Records::Translation)?;
+
+    let target_menu = Submenu::new(app, "翻译成", true)?;
+    let targets = std::iter::once(None)
+        .chain(Lang::ALL.map(Some))
+        .map(|target| {
+            let name = target.map_or(language::AUTO_NAME, Lang::name);
+            let checked = target == config.target;
+            let item =
+                CheckMenuItem::with_id(app, target_id(target), name, true, checked, None::<&str>)?;
+            target_menu.append(&item)?;
+            if target.is_none() {
+                target_menu.append(&PredefinedMenuItem::separator(app)?)?;
+            }
+            Ok((target, item))
+        })
+        .collect::<tauri::Result<Vec<_>>>()?;
 
     let sound = CheckMenuItem::with_id(
         app,
@@ -227,6 +250,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
             &heading("翻译")?,
             action(Action::CaptureTranslate),
             action(Action::InputTranslate),
+            &target_menu,
             &open_translations,
             &clean_translations,
             &separator()?,
@@ -239,6 +263,8 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let panel_menu = Menu::with_items(app, &[&period_title])?;
     panel_menu.append_items(&period_items)?;
     panel_menu.append_items(&[
+        &separator()?,
+        &target_menu,
         &separator()?,
         &usage,
         &clean_clipboard,
@@ -264,6 +290,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     app.manage(AppMenu {
         panel_menu,
         periods,
+        targets,
         usage,
         sound,
         show_tray,
@@ -395,6 +422,11 @@ fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
                 .find(|p| id.strip_prefix("period:") == Some(p.id()))
             {
                 set_period(app, period);
+            } else if let Some(target) = std::iter::once(None)
+                .chain(Lang::ALL.map(Some))
+                .find(|target| target_id(*target) == id)
+            {
+                set_target(app, target);
             } else if let Some((records, age)) = parse_clean_id(id) {
                 clean(app, records, age);
             }
@@ -410,6 +442,11 @@ fn sync_checks(app: &AppHandle, config: &Config) {
         .periods
         .iter()
         .map(|(period, item)| item.set_checked(*period == config.period))
+        .chain(
+            menu.targets
+                .iter()
+                .map(|(target, item)| item.set_checked(*target == config.target)),
+        )
         .chain([
             menu.sound.set_checked(config.paste_sound),
             menu.show_tray.set_checked(config.show_tray_icon),
@@ -463,6 +500,12 @@ fn set_period(app: &AppHandle, period: Period) {
     let config = app.state::<Settings>().update(|c| c.period = period);
     sync_checks(app, &config);
     let _ = app.emit_to(panel::LABEL, SETTINGS_EVENT, ());
+}
+
+/// 记住目标语言，之后的翻译都用它。菜单和翻译小窗里都能改。
+pub fn set_target(app: &AppHandle, target: Option<Lang>) {
+    let config = app.state::<Settings>().update(|c| c.target = target);
+    sync_checks(app, &config);
 }
 
 fn toggle_tray(app: &AppHandle) {

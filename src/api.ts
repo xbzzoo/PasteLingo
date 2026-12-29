@@ -28,6 +28,8 @@ export interface Item {
 export interface Translation {
   kind: "translation";
   id: string;
+  /** 目标语言标识，见 Environment.languages */
+  target: string;
   /** 原文、译文的开头；搜索时可能是命中处附近的一段 */
   original: string;
   /** 还没翻成时为 null */
@@ -119,6 +121,8 @@ export interface Environment {
     separator: string;
   };
   primaryIsMeta: boolean;
+  /** 能译成的语言，第一项是自动（id 为 null） */
+  languages: { id: string | null; name: string }[];
 }
 
 export const getEnvironment = () => invoke<Environment>("get_environment");
@@ -135,6 +139,8 @@ export interface Session {
     | "failed";
   /** 原文由用户输入，显示成输入框 */
   editable: boolean;
+  /** 目标语言，null 为自动 */
+  target: string | null;
   original: string;
   translated: string;
   engine: string;
@@ -144,6 +150,9 @@ export interface Session {
 
 export const getSession = () => invoke<Session>("get_session");
 export const translateAgain = () => invoke<void>("translate_again");
+/** 换目标语言并记住。不是输入框的内容会自动重翻 */
+export const setTarget = (target: string | null) =>
+  invoke<void>("set_target", { target });
 export const translateInput = (text: string) =>
   invoke<void>("translate_input", { text });
 export const readClipboardText = () =>

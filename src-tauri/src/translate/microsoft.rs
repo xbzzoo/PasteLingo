@@ -38,10 +38,8 @@ impl Microsoft {
     }
 
     async fn request(&self, lines: &[&str], target: Lang) -> Result<Vec<String>, Error> {
-        let to = match target {
-            Lang::ZhHans => "zh-Hans",
-            Lang::En => "en",
-        };
+        // 接口的语言代码与我们的标识恰好全部相同，有例外时在这里映射
+        let to = target.id();
         // from 留空由服务端识别原文语言
         let response = self
             .http
@@ -154,6 +152,15 @@ mod tests {
             |text: &str, to| tauri::async_runtime::block_on(engine.translate(text, to)).unwrap();
         assert_eq!(run("hello\n\nworld", Lang::ZhHans), "你好\n\n世界");
         assert!(run("今天天气很好", Lang::En).contains("weather"));
+        for lang in Lang::ALL {
+            let text = if lang == Lang::ZhHans {
+                "Good morning"
+            } else {
+                "早上好，朋友们"
+            };
+            let translated = run(text, lang);
+            assert!(!translated.is_empty() && translated != text, "{lang:?}");
+        }
         let many = vec!["good"; MAX_LINES + 1].join("\n");
         assert_eq!(run(&many, Lang::ZhHans).lines().count(), MAX_LINES + 1);
     }

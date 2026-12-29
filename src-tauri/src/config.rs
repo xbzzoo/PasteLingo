@@ -2,6 +2,7 @@
 //!
 //! - `maxItems` / `translator`：手改文件，重启生效
 //! - `shortcuts`：在「修改快捷键」窗口里改
+//! - `target`：在菜单或翻译小窗里选
 //! - `period` / `showTrayIcon` / `pasteSound`：在菜单里切换，立即生效并写回文件
 
 use std::fs;
@@ -11,6 +12,7 @@ use std::sync::{Mutex, MutexGuard};
 use anyhow::Context;
 use serde::{Deserialize, Serialize};
 
+use crate::core::language::Lang;
 use crate::platform::{Os, Platform};
 
 const CONFIG_FILE: &str = "config.json";
@@ -116,6 +118,8 @@ pub struct Config {
     pub shortcuts: Shortcuts,
     /// 翻译引擎 id，见 `translate` 模块。
     pub translator: String,
+    /// 翻译成哪种语言，null 为自动（中英互译）。
+    pub target: Option<Lang>,
     /// 最多保留多少条历史，超出按最近使用时间淘汰。
     pub max_items: usize,
     /// 面板显示范围，默认最近 24 小时。
@@ -131,6 +135,7 @@ impl Default for Config {
         Self {
             shortcuts: Shortcuts::default(),
             translator: "microsoft".to_owned(),
+            target: None,
             max_items: 10_000,
             period: Period::Day,
             show_tray_icon: true,
@@ -218,5 +223,9 @@ mod tests {
             Shortcuts::default().capture_translate
         );
         assert_eq!(config.translator, "microsoft");
+        assert_eq!(config.target, None);
+
+        let config: Config = serde_json::from_str(r#"{"target":"ja"}"#).unwrap();
+        assert_eq!(config.target, Some(Lang::Ja));
     }
 }

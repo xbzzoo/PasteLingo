@@ -48,6 +48,7 @@ pub fn run() {
             commands::open_translation,
             commands::translate_again,
             commands::translate_input,
+            commands::set_target,
             commands::read_clipboard_text,
             commands::copy_and_close,
             commands::copy_selection,

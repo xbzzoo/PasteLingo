@@ -45,6 +45,8 @@ const SEARCH_COLUMNS: &[&str] = &["original", "ifnull(translated, '')"];
 #[serde(rename_all = "camelCase")]
 pub struct TranslationView {
     pub id: String,
+    /// 目标语言标识。
+    pub target: String,
     /// 原文、译文的开头；搜索时可能换成命中处附近的一段。
     pub original: String,
     pub translated: Option<String>,
@@ -54,6 +56,7 @@ pub struct TranslationView {
 }
 
 pub struct StoredTranslation {
+    pub target: String,
     pub original: String,
     pub translated: Option<String>,
 }
@@ -132,12 +135,13 @@ impl Db {
         Ok(self
             .conn()
             .query_row(
-                "SELECT original, translated FROM translations WHERE id = ?1",
+                "SELECT original, translated, target FROM translations WHERE id = ?1",
                 [id],
                 |r| {
                     Ok(StoredTranslation {
                         original: r.get(0)?,
                         translated: r.get(1)?,
+                        target: r.get(2)?,
                     })
                 },
             )
@@ -168,7 +172,7 @@ impl Db {
         limit: u32,
     ) -> anyhow::Result<Vec<TranslationView>> {
         let mut sql = String::from(
-            "SELECT id, original, translated, updated_at FROM translations WHERE updated_at >= ?",
+            "SELECT id, original, translated, updated_at, target FROM translations WHERE updated_at >= ?",
         );
         let mut args = vec![Value::from(since)];
         if let Some(search) = search {
@@ -194,6 +198,7 @@ impl Db {
                 let translated: Option<String> = r.get(2)?;
                 Ok(TranslationView {
                     id: r.get(0)?,
+                    target: r.get(4)?,
                     char_count: original.chars().count() as i64,
                     original: preview(&original),
                     translated: translated.as_deref().map(preview),
@@ -286,6 +291,17 @@ mod tests {
 
         db.record_translation_at("c", "en", 2, 4).unwrap();
         assert_eq!(originals(&db, ""), ["c", "a"], "超过上限淘汰最久未用的");
+    }
+
+    #[test]
+    fn each_target_language_has_its_own_record() {
+        let db = memory_db();
+        let ja = db.record_translation_at("a", "ja", 10, 1).unwrap().id;
+        db.finish_translation(&ja, "x", "あ").unwrap();
+        let ko = db.record_translation_at("a", "ko", 10, 2).unwrap();
+        assert!(ko.saved.is_none(), "不会拿日语译文当韩语");
+        assert_eq!(originals(&db, "").len(), 2);
+        assert_eq!(db.translation(&ja).unwrap().unwrap().target, "ja");
     }
 
     #[test]
