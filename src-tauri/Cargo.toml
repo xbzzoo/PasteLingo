@@ -45,3 +45,9 @@ core-foundation = "0.10"
 [dev-dependencies]
 # 测试里生成 PNG；clipboard-rs 已经依赖它，不会多下载
 image = { version = "0.25", default-features = false, features = ["png"] }
+
+# 安装包更小、运行更快，代价是打包变慢
+[profile.release]
+codegen-units = 1
+lto = true
+strip = true

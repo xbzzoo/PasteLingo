@@ -189,7 +189,7 @@ function Content(props: {
       </header>
 
       {busy ? <div className="popup-progress" /> : null}
-      {phase === "translated" ? (
+      {phase === "translated" || (phase === "translating" && session.translated) ? (
         <p className="popup-result">{session.translated}</p>
       ) : null}
       {phase === "failed" ? (

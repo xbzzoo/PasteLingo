@@ -1,5 +1,6 @@
 //! 智谱 GLM：官方开放平台，用户自己申请 API Key、自己选模型，国内可直连。
 
+use std::future::Future;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -7,7 +8,7 @@ use reqwest::{Client, StatusCode};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::{Error, Model, Options, Translator};
+use super::{Error, Model, OnPartial, Options, Translator};
 use crate::core::language::Lang;
 
 const ID: &str = "glm";
@@ -44,8 +45,10 @@ const MODELS: &[Model] = &[
         note: "收费，旗舰，会先思考",
     },
 ];
-/// 大模型逐字生成，长文要等得久一些。
-const TIMEOUT: Duration = Duration::from_secs(90);
+/// 译文是逐字返回的，总时长随长度变化，只限制多久没有新内容。
+const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
+/// 盖过客户端默认的总时长限制（那是给一次出全文的接口用的）。
+const TOTAL_TIMEOUT: Duration = Duration::from_secs(600);
 /// 足够装下 `MAX_CHARS` 个字的译文。
 const MAX_TOKENS: u32 = 65_536;
 
@@ -54,22 +57,78 @@ pub struct Glm {
     endpoint: String,
 }
 
+/// 流式返回里的一段。
 #[derive(Deserialize)]
-struct Reply {
+struct Chunk {
+    #[serde(default)]
     choices: Vec<Choice>,
 }
 
 #[derive(Deserialize)]
 struct Choice {
-    message: Message,
     #[serde(default)]
-    finish_reason: String,
+    delta: Delta,
+    finish_reason: Option<String>,
 }
 
-#[derive(Deserialize)]
-struct Message {
-    #[serde(default)]
-    content: String,
+#[derive(Default, Deserialize)]
+struct Delta {
+    content: Option<String>,
+}
+
+/// 把流式返回拼成译文。网络分段和内容分行对不上，一个汉字也可能被切成两半，所以攒够一行再解析。
+#[derive(Default)]
+struct Stream {
+    pending: Vec<u8>,
+    text: String,
+    finish_reason: Option<String>,
+}
+
+impl Stream {
+    /// 收进一段数据，返回译文是否变长了。
+    fn push(&mut self, bytes: &[u8]) -> Result<bool, Error> {
+        let before = self.text.len();
+        self.pending.extend_from_slice(bytes);
+        while let Some(end) = self.pending.iter().position(|b| *b == b'\n') {
+            let line: Vec<u8> = self.pending.drain(..=end).collect();
+            self.line(&line)?;
+        }
+        Ok(self.text.len() > before)
+    }
+
+    fn line(&mut self, line: &[u8]) -> Result<(), Error> {
+        let Some(data) = line.strip_prefix(b"data:") else {
+            return Ok(()); // 空行、注释
+        };
+        let data = data.trim_ascii();
+        if data == b"[DONE]" {
+            return Ok(());
+        }
+        let chunk: Chunk = serde_json::from_slice(data)
+            .map_err(|_| Error::Service("返回内容无法识别".to_owned()))?;
+        if let Some(choice) = chunk.choices.into_iter().next() {
+            self.text
+                .push_str(&choice.delta.content.unwrap_or_default());
+            self.finish_reason = choice.finish_reason.or(self.finish_reason.take());
+        }
+        Ok(())
+    }
+
+    fn finish(mut self) -> Result<String, Error> {
+        // 最后一行可能没有换行符
+        let rest = std::mem::take(&mut self.pending);
+        self.line(&rest)?;
+        let problem = match self.finish_reason.as_deref() {
+            Some("stop") if !self.text.trim().is_empty() => {
+                return Ok(self.text.trim().to_owned());
+            }
+            Some("stop") => "没有返回译文",
+            Some("sensitive") => "内容被安全审核拦截",
+            // 达到长度上限、模型中途出错，或连接提前断开
+            _ => "译文没有返回完整，请重试",
+        };
+        Err(Error::Service(problem.to_owned()))
+    }
 }
 
 #[derive(Deserialize)]
@@ -103,7 +162,13 @@ impl Glm {
         }
     }
 
-    async fn request(&self, text: &str, target: Lang, options: &Options) -> Result<String, Error> {
+    async fn request(
+        &self,
+        text: &str,
+        target: Lang,
+        options: &Options,
+        on_partial: OnPartial<'_>,
+    ) -> Result<String, Error> {
         let key = options.key.as_deref().ok_or(Error::MissingKey)?;
         let prompt = format!(
             "你是翻译引擎。把用户发来的全部文字翻译成{}。\n\
@@ -117,6 +182,7 @@ impl Glm {
                 { "role": "system", "content": prompt },
                 { "role": "user", "content": text },
             ],
+            "stream": true,
         });
         let mut tuned = basic.clone();
         // 多数模型默认会先思考再回答，翻译用不上，白等好几秒
@@ -124,9 +190,9 @@ impl Glm {
         tuned["do_sample"] = json!(false);
         tuned["max_tokens"] = json!(MAX_TOKENS);
 
-        match self.send(key, &tuned).await {
+        match self.send(key, &tuned, on_partial).await {
             // 有的模型不能关思考，有的输出上限更小。参数不被接受时只带必需的再试一次
-            Err(Failed::BadParameter(_)) => self.send(key, &basic).await,
+            Err(Failed::BadParameter(_)) => self.send(key, &basic, on_partial).await,
             result => result,
         }
         .map_err(|failed| match failed {
@@ -135,16 +201,20 @@ impl Glm {
         })
     }
 
-    async fn send(&self, key: &str, body: &Value) -> Result<String, Failed> {
-        let response = self
+    async fn send(
+        &self,
+        key: &str,
+        body: &Value,
+        on_partial: OnPartial<'_>,
+    ) -> Result<String, Failed> {
+        let request = self
             .http
             .post(&self.endpoint)
-            .timeout(TIMEOUT)
+            .timeout(TOTAL_TIMEOUT)
             .bearer_auth(key)
             .json(body)
-            .send()
-            .await
-            .map_err(Error::from)?;
+            .send();
+        let mut response = unless_idle(request).await?;
 
         let status = response.status();
         if status == StatusCode::UNAUTHORIZED {
@@ -163,22 +233,20 @@ impl Glm {
             });
         }
 
-        let reply: Reply = response.json().await.map_err(Error::from)?;
-        let choice = reply
-            .choices
-            .into_iter()
-            .next()
-            .ok_or_else(|| Error::Service("没有返回译文".to_owned()))?;
-        match choice.finish_reason.as_str() {
-            "length" => return Err(Error::Service("译文太长，没有返回完整".to_owned()).into()),
-            "sensitive" => return Err(Error::Service("内容被安全审核拦截".to_owned()).into()),
-            _ => {}
+        let mut stream = Stream::default();
+        while let Some(bytes) = unless_idle(response.chunk()).await? {
+            if stream.push(&bytes)? {
+                on_partial(stream.text.trim());
+            }
         }
-        let translated = choice.message.content.trim();
-        if translated.is_empty() {
-            return Err(Error::Service("没有返回译文".to_owned()).into());
-        }
-        Ok(translated.to_owned())
+        Ok(stream.finish()?)
+    }
+}
+
+async fn unless_idle<T>(work: impl Future<Output = reqwest::Result<T>>) -> Result<T, Error> {
+    match tokio::time::timeout(IDLE_TIMEOUT, work).await {
+        Ok(result) => Ok(result?),
+        Err(_) => Err(Error::Network("no data for too long".to_owned())),
     }
 }
 
@@ -205,7 +273,9 @@ impl Translator for Glm {
     }
 
     async fn verify(&self, options: &Options) -> Result<(), Error> {
-        self.request("hello", Lang::ZhHans, options).await.map(drop)
+        self.request("hello", Lang::ZhHans, options, &|_| {})
+            .await
+            .map(drop)
     }
 
     async fn translate(
@@ -213,8 +283,9 @@ impl Translator for Glm {
         text: &str,
         target: Lang,
         options: &Options,
+        on_partial: OnPartial<'_>,
     ) -> Result<String, Error> {
-        self.request(text, target, options).await
+        self.request(text, target, options, on_partial).await
     }
 }
 
@@ -245,14 +316,15 @@ mod tests {
             http: Client::builder().no_proxy().build().unwrap(),
             endpoint,
         };
-        let result = tauri::async_runtime::block_on(glm.translate("hi", Lang::Ja, &options));
+        let result =
+            tauri::async_runtime::block_on(glm.translate("hi", Lang::Ja, &options, &|_| {}));
         (result, server.join().unwrap())
     }
 
     #[test]
     fn drops_optional_parameters_when_the_model_rejects_them() {
         let bad = r#"{"error":{"code":"1210","message":"参数有误"}}"#;
-        let ok = r#"{"choices":[{"finish_reason":"stop","message":{"content":"やあ"}}]}"#;
+        let ok = r#"data: {"choices":[{"delta":{"content":"やあ"},"finish_reason":"stop"}]}"#;
         let (result, requests) = against_all(
             &[("400 Bad Request", bad), ("200 OK", ok)],
             options(Some("glm-5.4")),
@@ -267,7 +339,18 @@ mod tests {
     fn sends_key_and_target_and_reads_translation() {
         let (result, request) = against(
             "200 OK",
-            r#"{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"\nこんにちは\n"}}]}"#,
+            concat!(
+                r#"data: {"choices":[{"delta":{"role":"assistant","content":"\nこんに"}}]}"#,
+                "
+
+",
+                r#"data: {"choices":[{"delta":{"content":"ちは\n"},"finish_reason":"stop"}],"usage":{}}"#,
+                "
+
+data: [DONE]
+
+",
+            ),
         );
         assert_eq!(result.unwrap(), "こんにちは");
         assert!(request
@@ -302,21 +385,52 @@ mod tests {
         assert!(owed.to_string().contains("欠费"), "{owed}");
         for reason in ["length", "sensitive"] {
             let body = format!(
-                r#"{{"choices":[{{"finish_reason":"{reason}","message":{{"content":"半截"}}}}]}}"#
+                r#"data: {{"choices":[{{"finish_reason":"{reason}","delta":{{"content":"半截"}}}}]}}"#
             );
             assert!(matches!(fail("200 OK", &body), Error::Service(_)));
         }
         assert!(matches!(
-            fail("200 OK", r#"{"choices":[]}"#),
+            fail("200 OK", r#"data: {"choices":[]}"#),
             Error::Service(_)
         ));
     }
 
     #[test]
+    fn stream_survives_any_split() {
+        let body = "data: {\"choices\":[{\"delta\":{\"content\":\"你好\"}}]}\n\n\
+                    data: {\"choices\":[{\"delta\":{\"content\":\"，世界\"},\"finish_reason\":\"stop\"}]}\n\n\
+                    data: [DONE]";
+        for size in [1, 2, 7, 1000] {
+            let mut stream = Stream::default();
+            let mut partials = Vec::new();
+            for bytes in body.as_bytes().chunks(size) {
+                if stream.push(bytes).unwrap() {
+                    partials.push(stream.text.clone());
+                }
+            }
+            assert_eq!(partials.last().unwrap(), "你好，世界");
+            assert_eq!(stream.finish().unwrap(), "你好，世界", "每次 {size} 字节");
+        }
+    }
+
+    #[test]
+    fn cut_off_stream_is_an_error_not_a_translation() {
+        let mut stream = Stream::default();
+        stream
+            .push(b"data: {\"choices\":[{\"delta\":{\"content\":\"half\"}}]}\n\n")
+            .unwrap();
+        assert!(matches!(stream.finish(), Err(Error::Service(_))));
+    }
+
+    #[test]
     fn missing_key_never_reaches_the_network() {
         let glm = Glm::new(Client::new());
-        let result =
-            tauri::async_runtime::block_on(glm.translate("hi", Lang::Ja, &Options::default()));
+        let result = tauri::async_runtime::block_on(glm.translate(
+            "hi",
+            Lang::Ja,
+            &Options::default(),
+            &|_| {},
+        ));
         assert!(matches!(result, Err(Error::MissingKey)));
     }
 

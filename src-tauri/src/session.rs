@@ -3,6 +3,7 @@
 //! 每次新任务会换一个编号，旧任务晚到的结果按编号丢弃，不会盖住新内容。
 
 use std::sync::{Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
@@ -15,6 +16,8 @@ use crate::platform::{Os, Platform};
 use crate::translate::{self, Engines, Error, Options, Translator};
 use crate::ui::{menu, popup};
 
+/// 边翻边显示时，最快多久刷新一次小窗。
+const PARTIAL_INTERVAL: Duration = Duration::from_millis(60);
 const CHANGED_EVENT: &str = "session://changed";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
@@ -44,6 +47,7 @@ pub struct Snapshot {
     /// 小窗里选中的目标语言，None 为自动
     pub target: Option<Lang>,
     pub original: String,
+    /// 翻译中时是已经翻出来的部分
     pub translated: String,
     /// 译文由谁提供
     pub engine: String,
@@ -332,7 +336,18 @@ pub async fn translate(app: &AppHandle, task: u64, text: &str, reuse: Reuse) {
         s.translated.clear();
     });
 
-    match engines.translate(&id, text, target, &options).await {
+    let last_shown = Mutex::new(Instant::now());
+    let show_partial = |translated: &str| {
+        let mut last = last_shown.lock().unwrap_or_else(|p| p.into_inner());
+        if last.elapsed() >= PARTIAL_INTERVAL {
+            *last = Instant::now();
+            update(app, task, |s| s.translated = translated.to_owned());
+        }
+    };
+    let result = engines
+        .translate(&id, text, target, &options, &show_partial)
+        .await;
+    match result {
         Ok(translated) => {
             // 小窗已经关掉也照存：请求已经发出去了，下次不必再翻一遍
             if let Some(record_id) = record_id {
@@ -350,6 +365,7 @@ pub async fn translate(app: &AppHandle, task: u64, text: &str, reuse: Reuse) {
             let needs_key = matches!(err, Error::MissingKey | Error::InvalidKey);
             update(app, task, |s| {
                 s.phase = Phase::Failed;
+                s.translated.clear();
                 s.error = err.to_string();
                 s.needs_key = needs_key;
             });

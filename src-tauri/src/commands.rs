@@ -18,7 +18,7 @@ use crate::platform::{Os, Platform};
 use crate::session::{self, Session, Snapshot};
 use crate::translate::{Engines, Error, Model, Options, Translator};
 use crate::ui::menu::PanelMenu;
-use crate::ui::{menu, panel, popup, shortcut, translator};
+use crate::ui::{menu, panel, popup, shortcut, storage, translator};
 
 type CmdResult<T> = Result<T, String>;
 
@@ -103,7 +103,7 @@ pub async fn get_overview(app: AppHandle, query: String) -> CmdResult<Overview> 
         translations: db
             .count_translations(since, search.as_ref())
             .map_err(to_msg)?,
-        storage_warning: menu::storage_warning(db.usage().map_err(to_msg)?.bytes),
+        storage_warning: storage::warning(db.usage().map_err(to_msg)?.bytes),
     })
 }
 

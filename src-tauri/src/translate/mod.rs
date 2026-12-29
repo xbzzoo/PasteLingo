@@ -34,6 +34,9 @@ pub fn fits(text: &str) -> bool {
     text.chars().count() <= MAX_CHARS
 }
 
+/// 收到部分译文时的回调。
+pub type OnPartial<'a> = &'a (dyn Fn(&str) + Send + Sync);
+
 #[async_trait]
 pub trait Translator: Send + Sync {
     /// 存进配置和数据库的标识，定下来就不能改。
@@ -58,8 +61,16 @@ pub trait Translator: Send + Sync {
         Ok(())
     }
     /// 原文语言由引擎自己识别；换行要原样保留。
-    async fn translate(&self, text: &str, target: Lang, options: &Options)
-        -> Result<String, Error>;
+    ///
+    /// 能边翻边出结果的引擎，每多翻出一点就用「目前为止的全部译文」调一次 `on_partial`；
+    /// 一次出全文的引擎不用管它。
+    async fn translate(
+        &self,
+        text: &str,
+        target: Lang,
+        options: &Options,
+        on_partial: OnPartial<'_>,
+    ) -> Result<String, Error>;
 
     /// 译文出自哪里，跟译文一起存：`引擎` 或 `引擎:模型`。换了引擎或模型，旧译文就不再复用。
     fn source(&self, options: &Options) -> String {
@@ -141,11 +152,14 @@ impl Engines {
         text: &str,
         target: Lang,
         options: &Options,
+        on_partial: OnPartial<'_>,
     ) -> Result<String, Error> {
         if !fits(text) {
             return Err(Error::TooLong);
         }
-        self.pick(id).translate(text, target, options).await
+        self.pick(id)
+            .translate(text, target, options, on_partial)
+            .await
     }
 }
 
@@ -207,7 +221,13 @@ mod tests {
         fn description(&self) -> &'static str {
             ""
         }
-        async fn translate(&self, text: &str, target: Lang, _: &Options) -> Result<String, Error> {
+        async fn translate(
+            &self,
+            text: &str,
+            target: Lang,
+            _: &Options,
+            _: OnPartial<'_>,
+        ) -> Result<String, Error> {
             Ok(format!("{}:{text}", target.id()))
         }
     }
@@ -224,6 +244,7 @@ mod tests {
                 text,
                 Lang::En,
                 &Options::default(),
+                &|_| {},
             ))
         };
         let glm = engines.pick("glm");
