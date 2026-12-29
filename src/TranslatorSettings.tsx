@@ -39,7 +39,7 @@ export function TranslatorSettings() {
       await saveTranslator(
         engine.id,
         key.trim(),
-        (model ?? engine.model ?? "").trim(),
+        model ?? engine.model ?? "",
       );
       await closeWindow();
     } catch (err) {
@@ -124,24 +124,23 @@ export function TranslatorSettings() {
             </button>
           </label>
           {engine.model !== null ? (
-            <>
-              <label className="engine-field">
-                <span>模型</span>
-                <input
-                  value={model ?? engine.model}
-                  spellCheck={false}
-                  autoComplete="off"
-                  autoCorrect="off"
-                  autoCapitalize="off"
-                  placeholder={engine.defaultModel ?? ""}
-                  onChange={(event) => {
-                    setModel(event.target.value);
-                    setError("");
-                  }}
-                />
-              </label>
-              <small className="engine-note">{engine.modelHint}</small>
-            </>
+            <label className="engine-field">
+              <span>模型</span>
+              <select
+                className="popup-target"
+                value={model ?? engine.model}
+                onChange={(event) => {
+                  setModel(event.target.value);
+                  setError("");
+                }}
+              >
+                {modelOptions(engine).map(({ id, note }) => (
+                  <option key={id} value={id}>
+                    {note ? `${id}（${note}）` : id}
+                  </option>
+                ))}
+              </select>
+            </label>
           ) : null}
         </div>
       ) : null}
@@ -162,4 +161,11 @@ export function TranslatorSettings() {
       </footer>
     </div>
   );
+}
+
+/** 配置文件里手填的模型可能不在列表里，也要显示出来 */
+function modelOptions({ model, models }: TranslatorInfo["engines"][number]) {
+  return model === null || models.some(({ id }) => id === model)
+    ? models
+    : [...models, { id: model, note: "" }];
 }

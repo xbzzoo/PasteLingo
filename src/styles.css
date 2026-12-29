@@ -693,10 +693,11 @@ html[data-view="translator"] body {
   font-size: 12px;
 }
 
-.engine-note {
-  margin-left: 60px;
-  color: var(--text-secondary);
-  font-size: 12px;
+.engine-field select {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  font-size: 13px;
 }
 
 .engine-field input {

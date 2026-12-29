@@ -181,8 +181,8 @@ export interface TranslatorInfo {
     hasKey: boolean;
     /** 当前模型名，不能换模型时为 null */
     model: string | null;
-    defaultModel: string | null;
-    modelHint: string;
+    /** 可选的模型 */
+    models: { id: string; note: string }[];
   }[];
 }
 

@@ -7,13 +7,43 @@ use reqwest::{Client, StatusCode};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::{Error, Options, Translator};
+use super::{Error, Model, Options, Translator};
 use crate::core::language::Lang;
 
 const ID: &str = "glm";
 const ENDPOINT: &str = "https://open.bigmodel.cn/api/paas/v4/chat/completions";
-/// 官方标明免费的文本模型。
-const DEFAULT_MODEL: &str = "glm-4.7-flash";
+/// 适合翻译的文本模型，第一个是默认的。是否收费以官方价格页为准（2026-12 核对）：
+/// https://docs.bigmodel.cn/cn/guide/start/pricing
+const MODELS: &[Model] = &[
+    Model {
+        id: "glm-4.7-flash",
+        note: "免费，推荐",
+    },
+    Model {
+        id: "glm-4-flash-250414",
+        note: "免费，旧版",
+    },
+    Model {
+        id: "glm-4.7-flashx",
+        note: "收费，低价",
+    },
+    Model {
+        id: "glm-4.7",
+        note: "收费",
+    },
+    Model {
+        id: "glm-5.3-flash",
+        note: "收费，会先思考",
+    },
+    Model {
+        id: "glm-5.3-flashx",
+        note: "收费，会先思考",
+    },
+    Model {
+        id: "glm-5.4",
+        note: "收费，旗舰，会先思考",
+    },
+];
 /// 大模型逐字生成，长文要等得久一些。
 const TIMEOUT: Duration = Duration::from_secs(90);
 /// 足够装下 `MAX_CHARS` 个字的译文。
@@ -82,7 +112,7 @@ impl Glm {
             target.name()
         );
         let basic = json!({
-            "model": options.model.as_deref().unwrap_or(DEFAULT_MODEL),
+            "model": options.model.as_deref().unwrap_or(MODELS[0].id),
             "messages": [
                 { "role": "system", "content": prompt },
                 { "role": "user", "content": text },
@@ -170,12 +200,8 @@ impl Translator for Glm {
         Some("https://bigmodel.cn/usercenter/proj-mgmt/apikeys")
     }
 
-    fn default_model(&self) -> Option<&'static str> {
-        Some(DEFAULT_MODEL)
-    }
-
-    fn model_hint(&self) -> &'static str {
-        "glm-4.7-flash 免费，其他模型可能按量收费"
+    fn models(&self) -> &'static [Model] {
+        MODELS
     }
 
     async fn verify(&self, options: &Options) -> Result<(), Error> {

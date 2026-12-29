@@ -16,7 +16,7 @@ use crate::core::language::{self, Lang};
 use crate::db::{now_ms, Cursor, Db, Filter, ItemView, Search, TranslationView};
 use crate::platform::{Os, Platform};
 use crate::session::{self, Session, Snapshot};
-use crate::translate::{Engines, Error, Options, Translator};
+use crate::translate::{Engines, Error, Model, Options, Translator};
 use crate::ui::menu::PanelMenu;
 use crate::ui::{menu, panel, popup, shortcut, translator};
 
@@ -319,8 +319,7 @@ pub struct EngineInfo {
     has_key: bool,
     /// 当前模型名，不能换模型的引擎为 null
     model: Option<String>,
-    default_model: Option<&'static str>,
-    model_hint: &'static str,
+    models: &'static [Model],
 }
 
 #[derive(Serialize)]
@@ -347,16 +346,16 @@ pub async fn get_translators(app: AppHandle) -> CmdResult<TranslatorInfo> {
     let engines = app.state::<Engines>();
     let info = |engine: &dyn Translator| -> anyhow::Result<EngineInfo> {
         let options = session::engine_options(&app, engine)?;
-        let default_model = engine.default_model();
         Ok(EngineInfo {
             id: engine.id(),
             name: engine.name(),
             description: engine.description(),
             needs_key: engine.key_url().is_some(),
             has_key: options.key.is_some(),
-            model: default_model.map(|name| options.model.unwrap_or_else(|| name.to_owned())),
-            default_model,
-            model_hint: engine.model_hint(),
+            model: engine
+                .default_model()
+                .map(|name| options.model.unwrap_or_else(|| name.to_owned())),
+            models: engine.models(),
         })
     };
     Ok(TranslatorInfo {

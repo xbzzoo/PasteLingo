@@ -7,14 +7,23 @@ mod microsoft;
 use std::fmt;
 
 use async_trait::async_trait;
+use serde::Serialize;
 
 use crate::core::language::Lang;
+
+/// 可选的模型。
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct Model {
+    pub id: &'static str,
+    /// 选择时的说明，要写明是否免费
+    pub note: &'static str,
+}
 
 /// 用户给某个引擎填的设置。存取由上层负责，这一层不关心存在哪。
 #[derive(Debug, Clone, Default)]
 pub struct Options {
     pub key: Option<String>,
-    /// 只有能选模型的引擎用得到，见 [`Translator::default_model`]
+    /// 只有能选模型的引擎用得到，见 [`Translator::models`]
     pub model: Option<String>,
 }
 
@@ -37,13 +46,12 @@ pub trait Translator: Send + Sync {
     fn key_url(&self) -> Option<&'static str> {
         None
     }
-    /// 能换模型的引擎返回默认的模型名。
-    fn default_model(&self) -> Option<&'static str> {
-        None
+    /// 能换模型的引擎返回可选的模型，第一个是默认的。
+    fn models(&self) -> &'static [Model] {
+        &[]
     }
-    /// 填写模型名时的提示。
-    fn model_hint(&self) -> &'static str {
-        ""
+    fn default_model(&self) -> Option<&'static str> {
+        self.models().first().map(|model| model.id)
     }
     /// 试一下填的设置能不能用。
     async fn verify(&self, _options: &Options) -> Result<(), Error> {
