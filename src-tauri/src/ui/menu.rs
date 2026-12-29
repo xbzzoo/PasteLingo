@@ -1,7 +1,7 @@
 //! 菜单：托盘图标的菜单，以及面板右上角「⋯」弹出的同一套选项
 //! （托盘图标隐藏后，面板里的「⋯」就是唯一入口）。
 //!
-//! 两个菜单共用同一批菜单项实例（muda 允许一个菜单项挂在多个菜单下，状态自动同步），
+//! 托盘菜单按剪贴板、翻译两个功能分组。两个菜单共用同一批菜单项实例（muda 允许一个菜单项挂在多个菜单下，状态自动同步），
 //! 勾选状态、占用空间的文字只改一处。
 
 use tauri::image::Image;
@@ -16,7 +16,7 @@ use crate::capture::{self, Mode};
 use crate::clipboard::UPDATED_EVENT;
 use crate::config::{Action, Config, Period, Settings};
 use crate::core::accelerator;
-use crate::db::{now_ms, Db};
+use crate::db::{now_ms, Db, Records};
 use crate::platform::{Autostart, Os, Platform};
 use crate::session;
 
@@ -42,15 +42,11 @@ impl Age {
 
     fn id(self) -> &'static str {
         match self {
-            Age::Day => "clean:day",
-            Age::Week => "clean:week",
-            Age::Month => "clean:month",
-            Age::All => "clean:all",
+            Age::Day => "day",
+            Age::Week => "week",
+            Age::Month => "month",
+            Age::All => "all",
         }
-    }
-
-    fn from_id(id: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|age| age.id() == id)
     }
 
     /// 菜单文字写完整句子：末尾带「…」的写法会被看成文字没显示全。
@@ -83,6 +79,44 @@ impl Age {
     }
 }
 
+fn clean_id(records: Records, age: Age) -> String {
+    let records = match records {
+        Records::Clipboard => "clipboard",
+        Records::Translation => "translation",
+    };
+    format!("clean:{records}:{}", age.id())
+}
+
+fn parse_clean_id(id: &str) -> Option<(Records, Age)> {
+    [Records::Clipboard, Records::Translation]
+        .into_iter()
+        .flat_map(|records| Age::ALL.map(|age| (records, age)))
+        .find(|&(records, age)| clean_id(records, age) == id)
+}
+
+/// 「清理…」子菜单，两类记录各一个。
+fn clean_menu(app: &AppHandle, records: Records) -> tauri::Result<Submenu<Wry>> {
+    let title = match records {
+        Records::Clipboard => "清理剪贴板记录",
+        Records::Translation => "清理翻译记录",
+    };
+    let menu = Submenu::new(app, title, true)?;
+    for age in Age::ALL {
+        if let Age::All = age {
+            menu.append(&PredefinedMenuItem::separator(app)?)?;
+        }
+        let id = clean_id(records, age);
+        menu.append(&MenuItem::with_id(
+            app,
+            id,
+            age.menu_label(),
+            true,
+            None::<&str>,
+        )?)?;
+    }
+    Ok(menu)
+}
+
 pub struct AppMenu {
     panel_menu: Menu<Wry>,
     periods: Vec<(Period, CheckMenuItem<Wry>)>,
@@ -109,24 +143,8 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         .collect::<tauri::Result<Vec<_>>>()?;
 
     let usage = MenuItem::with_id(app, "usage", "已占用 …", false, None::<&str>)?;
-    let clean_items = Age::ALL
-        .into_iter()
-        .map(|age| MenuItem::with_id(app, age.id(), age.menu_label(), true, None::<&str>))
-        .collect::<tauri::Result<Vec<_>>>()?;
-    let clean_separator = PredefinedMenuItem::separator(app)?;
-    let clean = Submenu::with_id_and_items(
-        app,
-        "clean",
-        "清理历史记录",
-        true,
-        &[
-            &clean_items[0],
-            &clean_items[1],
-            &clean_items[2],
-            &clean_separator,
-            &clean_items[3],
-        ],
-    )?;
+    let clean_clipboard = clean_menu(app, Records::Clipboard)?;
+    let clean_translations = clean_menu(app, Records::Translation)?;
 
     let sound = CheckMenuItem::with_id(
         app,
@@ -169,35 +187,65 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         })
         .collect::<tauri::Result<Vec<_>>>()?;
 
-    // 分隔线各菜单各建一份，其余菜单项两边共用
-    let common = |menu: &Menu<Wry>| -> tauri::Result<()> {
-        menu.append(&period_title)?;
-        for (_, item) in &periods {
-            menu.append(item)?;
-        }
-        let rest: [&dyn IsMenuItem<Wry>; 10] = [
-            &PredefinedMenuItem::separator(app)?,
-            &usage,
-            &clean,
-            &PredefinedMenuItem::separator(app)?,
+    let separator = || PredefinedMenuItem::separator(app);
+    let heading = |text: &str| MenuItem::new(app, text, false, None::<&str>);
+    let action = |wanted: Action| {
+        let (_, item) = actions
+            .iter()
+            .find(|(action, _)| *action == wanted)
+            .expect("every action has a menu item");
+        item
+    };
+    // 两个菜单末尾相同的部分；分隔线各建一份，其余菜单项共用
+    let append_settings = |menu: &Menu<Wry>| -> tauri::Result<()> {
+        menu.append_items(&[
             &change_shortcut,
             &autostart,
             &sound,
             &show_tray,
-            &PredefinedMenuItem::separator(app)?,
+            &separator()?,
             &quit,
-        ];
-        menu.append_items(&rest)
+        ])
     };
 
-    let tray_menu = Menu::new(app)?;
-    for (_, item) in &actions {
-        tray_menu.append(item)?;
-    }
-    tray_menu.append(&PredefinedMenuItem::separator(app)?)?;
-    common(&tray_menu)?;
-    let panel_menu = Menu::new(app)?;
-    common(&panel_menu)?;
+    // 托盘菜单按功能分组：剪贴板、翻译、通用
+    let period_items: Vec<&dyn IsMenuItem<Wry>> = periods
+        .iter()
+        .map(|(_, item)| item as &dyn IsMenuItem<Wry>)
+        .collect();
+    let period_menu = Submenu::with_items(app, "显示范围", true, &period_items)?;
+    let open_translations =
+        MenuItem::with_id(app, "open:translations", "打开翻译记录", true, None::<&str>)?;
+    let tray_menu = Menu::with_items(
+        app,
+        &[
+            &heading("剪贴板")?,
+            action(Action::Panel),
+            action(Action::CaptureText),
+            &clean_clipboard,
+            &separator()?,
+            &heading("翻译")?,
+            action(Action::CaptureTranslate),
+            action(Action::InputTranslate),
+            &open_translations,
+            &clean_translations,
+            &separator()?,
+            &period_menu,
+            &usage,
+        ],
+    )?;
+    append_settings(&tray_menu)?;
+
+    let panel_menu = Menu::with_items(app, &[&period_title])?;
+    panel_menu.append_items(&period_items)?;
+    panel_menu.append_items(&[
+        &separator()?,
+        &usage,
+        &clean_clipboard,
+        &clean_translations,
+        &separator()?,
+    ])?;
+    append_settings(&panel_menu)?;
 
     let tray = TrayIconBuilder::with_id(TRAY_ID)
         .icon(Image::from_bytes(include_bytes!("../../icons/tray.png"))?)
@@ -248,9 +296,10 @@ pub fn refresh_usage(app: &AppHandle) {
     match app.state::<Db>().usage() {
         Ok(usage) => {
             let text = format!(
-                "已占用 {} · {} 条",
+                "已占用 {} · 剪贴板 {} 条 · 翻译 {} 条",
                 format_bytes(usage.bytes),
-                format_count(usage.count)
+                format_count(usage.items),
+                format_count(usage.translations)
             );
             if let Err(err) = menu.usage.set_text(text) {
                 log::warn!("update usage menu item failed: {err}");
@@ -312,14 +361,17 @@ fn action_label(config: &Config, action: Action) -> String {
     )
 }
 
+fn open_panel(app: &AppHandle, tab: Records) {
+    if let Err(err) = panel::show(app, tab) {
+        log::error!("show panel from menu failed: {err:#}");
+    }
+}
+
 fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
     let id = event.id().as_ref();
     match id {
-        "open" => {
-            if let Err(err) = panel::show(app) {
-                log::error!("show panel from menu failed: {err:#}");
-            }
-        }
+        "open" => open_panel(app, Records::Clipboard),
+        "open:translations" => open_panel(app, Records::Translation),
         "capture:translate" => capture::start(app, Mode::Translate),
         "capture:text" => capture::start(app, Mode::Text),
         "input:translate" => session::open_input(app),
@@ -343,8 +395,8 @@ fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
                 .find(|p| id.strip_prefix("period:") == Some(p.id()))
             {
                 set_period(app, period);
-            } else if let Some(age) = Age::from_id(id) {
-                clean(app, age);
+            } else if let Some((records, age)) = parse_clean_id(id) {
+                clean(app, records, age);
             }
         }
     }
@@ -444,41 +496,35 @@ fn toggle_tray(app: &AppHandle) {
     set_tray_visible(app, show);
 }
 
-fn clean(app: &AppHandle, age: Age) {
+fn clean(app: &AppHandle, records: Records, age: Age) {
     let db = app.state::<Db>();
+    let name = match records {
+        Records::Clipboard => "剪贴板",
+        Records::Translation => "翻译",
+    };
     let before = age.before(now_ms());
-    let stats = match db.stats_before(before) {
+    let stats = match db.stats_before(records, before) {
         Ok(stats) => stats,
         Err(err) => {
             log::error!("count items to clean failed: {err:#}");
             return;
         }
     };
-    let count = stats.items + stats.translations;
-    if count == 0 {
+    if stats.count == 0 {
         let message = match age {
-            Age::All => "历史记录是空的。".to_owned(),
-            _ => format!("没有{}的记录。", age.describe()),
+            Age::All => format!("{name}记录是空的。"),
+            _ => format!("没有{}的{name}记录。", age.describe()),
         };
         Os::inform("没有可清理的记录", &message);
         return;
     }
 
-    // 全部删除时直接用实际占用；部分删除只能按记录大小估算
-    let freed = match age {
-        Age::All => db.usage().map_or(stats.bytes, |u| u.bytes),
-        _ => stats.bytes,
-    };
-    let title = match age {
-        Age::All => format!("删除全部 {} 条记录？", format_count(count)),
-        _ => format!("删除{}的 {} 条记录？", age.describe(), format_count(count)),
-    };
-    let message = format!(
-        "剪贴板 {} 条，翻译 {} 条。\n大约释放 {}，删除后无法恢复。",
-        format_count(stats.items),
-        format_count(stats.translations),
-        format_bytes(freed)
+    let title = format!(
+        "删除{}的 {} 条{name}记录？",
+        age.describe(),
+        format_count(stats.count)
     );
+    let message = format!("大约释放 {}，删除后无法恢复。", format_bytes(stats.bytes));
     if !Os::confirm(&title, &message, "删除", true) {
         return;
     }
@@ -486,8 +532,8 @@ fn clean(app: &AppHandle, age: Age) {
     // VACUUM 可能要几百毫秒，别卡主线程
     let app = app.clone();
     std::thread::spawn(move || {
-        match app.state::<Db>().delete_before(before) {
-            Ok(deleted) => log::info!("cleaned {deleted} items ({})", age.describe().trim()),
+        match app.state::<Db>().delete_before(records, before) {
+            Ok(deleted) => log::info!("cleaned {deleted} {records:?} records ({})", age.id()),
             Err(err) => log::error!("clean history failed: {err:#}"),
         }
         let _ = app.emit(UPDATED_EVENT, ());
@@ -531,6 +577,14 @@ fn format_count(count: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clean_ids_round_trip() {
+        let (records, age) = parse_clean_id("clean:translation:week").unwrap();
+        assert_eq!(records, Records::Translation);
+        assert_eq!(age.id(), "week");
+        assert!(parse_clean_id("clean:week").is_none());
+    }
 
     #[test]
     fn formats_bytes_like_finder() {

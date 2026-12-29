@@ -6,10 +6,11 @@ use anyhow::anyhow;
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 use crate::core::geometry;
+use crate::db::Records;
 use crate::platform::{Os, Platform};
 
 pub const LABEL: &str = "main";
-/// 面板即将显示，前端借此刷新列表。
+/// 面板即将显示，前端借此切到指定标签并刷新列表。
 const WILL_SHOW_EVENT: &str = "panel://will-show";
 /// 面板已收起，前端趁看不见时把筛选、选中、滚动位置复位，下次弹出不闪。
 const DID_HIDE_EVENT: &str = "panel://did-hide";
@@ -32,11 +33,11 @@ pub fn setup(app: &AppHandle) -> anyhow::Result<()> {
     )
 }
 
-pub fn show(app: &AppHandle) -> anyhow::Result<()> {
+pub fn show(app: &AppHandle, tab: Records) -> anyhow::Result<()> {
     let window = window(app)?;
     let screen = Os::cursor_screen(&window)?;
     Os::place(&window, geometry::sheet(&screen, HEIGHT))?;
-    let _ = app.emit_to(LABEL, WILL_SHOW_EVENT, ());
+    let _ = app.emit_to(LABEL, WILL_SHOW_EVENT, tab);
 
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -57,7 +58,7 @@ pub fn toggle(app: &AppHandle) -> anyhow::Result<()> {
     if window(app)?.is_visible()? {
         hide(app)
     } else {
-        show(app)
+        show(app, Records::Clipboard)
     }
 }
 

@@ -234,9 +234,13 @@ export default function App() {
 
     const unlisteners = [
       // 收起时已复位并加载好，这里再拉一次主要是刷新「x 分钟前」
-      listen(EVENTS.willShow, () => {
+      listen<Tab>(EVENTS.willShow, ({ payload: tab }) => {
         focusSearch();
-        void reload(viewRef.current, searchRef.current);
+        if (tab === viewRef.current.tab) {
+          void reload(viewRef.current, searchRef.current);
+        } else {
+          changeView({ tab, filter: "all" });
+        }
       }),
       // 趁看不见时复位到「剪贴板 / 全部 / 不搜索 / 第一条 / 最左」，下次弹出不闪
       listen(EVENTS.didHide, () => {

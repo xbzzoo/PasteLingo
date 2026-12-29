@@ -282,18 +282,26 @@ impl Search {
     }
 }
 
+/// 两类互相独立的记录，也是面板的两个标签（前端 `Tab`）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Records {
+    Clipboard,
+    Translation,
+}
+
 /// 待清理的记录。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Stats {
-    pub items: i64,
-    pub translations: i64,
+    pub count: i64,
     pub bytes: u64,
 }
 
 /// 占用空间：数据库文件 + 图片文件。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Usage {
-    pub count: i64,
+    pub items: i64,
+    pub translations: i64,
     pub bytes: u64,
 }
 
@@ -544,30 +552,40 @@ impl Db {
     }
 
     /// 最近使用时间早于 `before` 的记录有多少、大约占多大（清理前的确认提示用）。
-    pub fn stats_before(&self, before: i64) -> anyhow::Result<Stats> {
+    pub fn stats_before(&self, records: Records, before: i64) -> anyhow::Result<Stats> {
         let conn = self.conn();
-        let (items, item_bytes): (i64, i64) = conn.query_row(
-            "SELECT count(*), ifnull(sum(bytes), 0) FROM items WHERE updated_at < ?1",
-            [before],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?;
-        let (translations, translation_bytes) = translations::stats_before(&conn, before)?;
+        let (count, bytes) = match records {
+            Records::Clipboard => conn.query_row(
+                "SELECT count(*), ifnull(sum(bytes), 0) FROM items WHERE updated_at < ?1",
+                [before],
+                |r| Ok((r.get(0)?, r.get::<_, i64>(1)?)),
+            )?,
+            Records::Translation => translations::stats_before(&conn, before)?,
+        };
         Ok(Stats {
-            items,
-            translations,
-            bytes: (item_bytes + translation_bytes).max(0) as u64,
+            count,
+            bytes: bytes.max(0) as u64,
         })
     }
 
-    /// 删除最近使用时间早于 `before` 的剪贴板记录（连同图片）和翻译记录，再 VACUUM 把空间真正还给磁盘。
-    pub fn delete_before(&self, before: i64) -> anyhow::Result<usize> {
+    /// 删除最近使用时间早于 `before` 的一类记录（剪贴板的连同图片），再 VACUUM 把空间真正还给磁盘。
+    pub fn delete_before(&self, records: Records, before: i64) -> anyhow::Result<usize> {
         let conn = self.conn();
-        let images: Vec<(String, String)> = conn
-            .prepare("SELECT content, preview FROM items WHERE kind = 'image' AND updated_at < ?1")?
-            .query_map([before], |r| Ok((r.get(0)?, r.get(1)?)))?
-            .collect::<Result<_, _>>()?;
-        let deleted = conn.execute("DELETE FROM items WHERE updated_at < ?1", [before])?
-            + conn.execute("DELETE FROM translations WHERE updated_at < ?1", [before])?;
+        let mut images: Vec<(String, String)> = Vec::new();
+        let deleted = match records {
+            Records::Clipboard => {
+                images = conn
+                    .prepare(
+                        "SELECT content, preview FROM items WHERE kind = 'image' AND updated_at < ?1",
+                    )?
+                    .query_map([before], |r| Ok((r.get(0)?, r.get(1)?)))?
+                    .collect::<Result<_, _>>()?;
+                conn.execute("DELETE FROM items WHERE updated_at < ?1", [before])?
+            }
+            Records::Translation => {
+                conn.execute("DELETE FROM translations WHERE updated_at < ?1", [before])?
+            }
+        };
 
         // SQLite 删行只是把页标记为空闲，文件不会变小；不 VACUUM 的话「已占用」看起来纹丝不动
         conn.execute("VACUUM", [])?;
@@ -582,13 +600,13 @@ impl Db {
         Ok(deleted)
     }
 
-    /// 两类记录的总条数，以及数据库文件（含 WAL）与图片文件加起来占的磁盘空间。
+    /// 两类记录各自的条数，以及数据库文件（含 WAL）与图片文件加起来占的磁盘空间。
     pub fn usage(&self) -> anyhow::Result<Usage> {
-        let (count, image_bytes): (i64, i64) = self.conn().query_row(
-            "SELECT count(*) + (SELECT count(*) FROM translations),
+        let (items, translations, image_bytes): (i64, i64, i64) = self.conn().query_row(
+            "SELECT count(*), (SELECT count(*) FROM translations),
                     ifnull(sum(CASE WHEN kind = 'image' THEN bytes END), 0) FROM items",
             [],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )?;
         let db_bytes: u64 = self.db_path.as_ref().map_or(0, |path| {
             ["", "-wal", "-shm"]
@@ -602,7 +620,8 @@ impl Db {
                 .sum()
         });
         Ok(Usage {
-            count,
+            items,
+            translations,
             bytes: db_bytes + image_bytes.max(0) as u64,
         })
     }
@@ -982,17 +1001,20 @@ mod tests {
             .unwrap();
         db.record_translation("新", "en", 10).unwrap();
 
-        let stats = db.stats_before(25).unwrap();
-        assert_eq!((stats.items, stats.translations), (2, 1));
-        assert_eq!(stats.bytes, 4 + 3 + 3);
-        assert_eq!(db.delete_before(25).unwrap(), 3);
+        // 两类各清各的
+        let stats = |records| db.stats_before(records, 25).unwrap();
+        assert_eq!(stats(Records::Clipboard), Stats { count: 2, bytes: 7 });
+        assert_eq!(stats(Records::Translation), Stats { count: 1, bytes: 3 });
+        assert_eq!(db.delete_before(Records::Clipboard, 25).unwrap(), 2);
+        assert_eq!(db.count_translations(0, None).unwrap(), 2);
+        assert_eq!(db.delete_before(Records::Translation, 25).unwrap(), 1);
         assert_eq!(db.count_translations(0, None).unwrap(), 1);
 
         assert_eq!(all(&db), ["new"]);
         assert!(!db.images_dir().join("old.png").exists());
         assert!(!db.images_dir().join("old.thumb.png").exists());
 
-        assert_eq!(db.delete_before(i64::MAX).unwrap(), 2);
+        assert_eq!(db.delete_before(Records::Clipboard, i64::MAX).unwrap(), 1);
         assert!(all(&db).is_empty());
     }
 
@@ -1002,7 +1024,14 @@ mod tests {
         db.upsert_at(&text("hello"), 100, 1).unwrap();
         db.upsert_at(&image(&db, "x", false), 100, 2).unwrap();
 
-        assert_eq!(db.usage().unwrap(), Usage { count: 2, bytes: 4 });
+        assert_eq!(
+            db.usage().unwrap(),
+            Usage {
+                items: 2,
+                translations: 0,
+                bytes: 4
+            }
+        );
     }
 
     #[test]
