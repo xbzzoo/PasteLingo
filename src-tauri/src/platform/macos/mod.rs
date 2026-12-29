@@ -53,9 +53,8 @@ impl Platform for MacOs {
     fn default_shortcuts() -> Shortcuts {
         Shortcuts {
             panel: "Shift+Cmd+V".to_owned(),
-            // 不用 ⌥S：那是 Bob 的默认截图翻译键
-            capture_translate: "Ctrl+Alt+S".to_owned(),
-            capture_text: "Ctrl+Alt+D".to_owned(),
+            capture_translate: "Alt+S".to_owned(),
+            capture_text: "Alt+D".to_owned(),
         }
     }
 
