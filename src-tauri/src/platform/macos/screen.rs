@@ -21,7 +21,7 @@ use crate::core::png;
 const LANGUAGES: [&str; 5] = ["zh-Hans", "en-US", "ja-JP", "ko-KR", "zh-Hant"];
 
 pub fn ensure_access() -> bool {
-    let access = ScreenCaptureAccess::default();
+    let access = ScreenCaptureAccess;
     // request 只在用户从没做过选择时弹系统窗口，之后直接返回结果
     access.preflight() || access.request()
 }

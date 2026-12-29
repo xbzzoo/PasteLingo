@@ -2,7 +2,7 @@
 //!
 //! 内容由 [`Session`](crate::session::Session) 决定，这里只管窗口本身。
 
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
@@ -16,8 +16,21 @@ const WIDTH: f64 = 420.0;
 /// 内容还没渲染时的高度，之后由前端按实际内容调整
 const INITIAL_HEIGHT: f64 = 96.0;
 
-/// 打开时光标所在的位置。内容变高后仍以它为准重新摆放，窗口不会跟着鼠标跑。
-static ANCHOR: Mutex<Option<Screen>> = Mutex::new(None);
+struct Layout {
+    /// 打开时光标所在的位置。内容变高后仍以它为准重新摆放，窗口不会跟着鼠标跑。
+    anchor: Option<Screen>,
+    /// 前端最近一次上报的内容高度。再次打开时沿用：内容高度没变的话前端不会再报一次。
+    height: f64,
+}
+
+static LAYOUT: Mutex<Layout> = Mutex::new(Layout {
+    anchor: None,
+    height: INITIAL_HEIGHT,
+});
+
+fn layout() -> MutexGuard<'static, Layout> {
+    LAYOUT.lock().unwrap_or_else(|p| p.into_inner())
+}
 
 /// 在光标旁打开。首次打开才创建窗口，不用翻译功能就不占这份内存。
 pub fn open(app: &AppHandle) -> anyhow::Result<()> {
@@ -36,8 +49,12 @@ fn open_on_main(app: &AppHandle) -> anyhow::Result<()> {
         None => create(app)?,
     };
     let screen = Os::cursor_screen(&window)?;
-    *ANCHOR.lock().unwrap_or_else(|p| p.into_inner()) = Some(screen);
-    Os::place(&window, geometry::popup(&screen, WIDTH, INITIAL_HEIGHT))?;
+    let height = {
+        let mut layout = layout();
+        layout.anchor = Some(screen);
+        layout.height
+    };
+    Os::place(&window, geometry::popup(&screen, WIDTH, height))?;
     Os::show_overlay(&window);
     Ok(())
 }
@@ -75,7 +92,11 @@ pub fn hide(app: &AppHandle) -> anyhow::Result<()> {
 }
 
 pub fn resize(app: &AppHandle, height: f64) -> anyhow::Result<()> {
-    let anchor = *ANCHOR.lock().unwrap_or_else(|p| p.into_inner());
+    let anchor = {
+        let mut layout = layout();
+        layout.height = height;
+        layout.anchor
+    };
     if let (Some(window), Some(screen)) = (app.get_webview_window(LABEL), anchor) {
         Os::place(&window, geometry::popup(&screen, WIDTH, height))?;
     }
