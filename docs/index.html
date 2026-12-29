@@ -4,219 +4,475 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PasteLingo</title>
-<meta name="description" content="Mac 菜单栏里的小工具：框选屏幕看译文，也能找回复制过的东西。">
+<meta name="description" content="Mac 菜单栏工具：翻译屏幕上框选的内容，保存复制过的内容。">
 <link rel="icon" href="images/icon.png">
 <style>
-:root { --wool: #1f49b6; --deep: #122c78; --ink: #101a33; --thread: #ff5533; --accent: #5b67f5; color-scheme: light; }
+:root { --bg: #f3f4f7; --ink: #14161c; --soft: #646873; --line: #d9dbe2; --accent: #5b67f5; --ease: cubic-bezier(.2, .8, .2, 1); color-scheme: light; }
 * { box-sizing: border-box; min-width: 0; }
-body { margin: 0; background: #fff; color: var(--ink); font: 17px/1.7 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; overflow-x: clip; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.65 -apple-system, "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif; -webkit-font-smoothing: antialiased; overflow-x: clip; }
 img { display: block; max-width: 100%; height: auto; }
-a { color: inherit; text-underline-offset: 4px; }
-:focus-visible { outline: 3px solid var(--thread); outline-offset: 3px; }
-.in { width: min(1240px, 100% - 40px); margin-inline: auto; }
-h1, h2 { margin: 0; font-weight: 700; line-height: 1.2; letter-spacing: -.02em; }
-
-/* 毛衣：一针是左右两片斜叶 */
-.wool {
-  color: #fff; background-color: var(--deep);
-  background-image: linear-gradient(115deg, rgb(255 255 255 / .1), transparent 45%, rgb(6 14 50 / .5)),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='30'%3E%3Cg stroke='%23163789' stroke-width='1.5'%3E%3Cg id='a'%3E%3Cpath id='l' d='M17 29C6 24 0 12 3-1 13 4 19 16 17 29Z' fill='%231f49b6'/%3E%3Cpath d='M19 29C30 24 36 12 33-1 23 4 17 16 19 29Z' fill='%232552c6'/%3E%3C/g%3E%3Cpath d='M17 59C6 54 0 42 3 29 13 34 19 46 17 59Z' fill='%231f49b6'/%3E%3Cpath d='M19 59C30 54 36 42 33 29 23 34 17 46 19 59Z' fill='%232552c6'/%3E%3C/g%3E%3C/svg%3E");
-}
-header { display: flex; justify-content: space-between; align-items: center; padding: 22px 0; font-weight: 600; }
-.name { display: flex; align-items: center; gap: 10px; }
-.name img { width: 34px; }
-.hero { display: grid; grid-template-columns: 5fr 7fr; gap: 40px 72px; align-items: center; padding: 36px 0 88px; }
-h1 { font-size: clamp(36px, 4.4vw, 60px); }
+a { color: inherit; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
+.in { width: min(1200px, 100% - 48px); margin-inline: auto; }
+h1, h2 { margin: 0; font-weight: 600; letter-spacing: -.03em; line-height: 1.15; }
 h1 span { display: inline-block; }
-.hero p { max-width: 24em; margin: 22px 0 0; font-size: 18px; text-shadow: 0 1px 3px rgb(6 14 50 / .6); }
+header { display: flex; justify-content: space-between; align-items: center; padding: 24px 0; font-size: 15px; font-weight: 500; }
+header span { display: flex; align-items: center; gap: 10px; }
+header img { width: 30px; }
+header a { text-decoration: none; }
+header a:hover { color: var(--accent); }
 
-/* 洗标 */
-.demo { position: relative; max-width: 620px; justify-self: end; width: 100%; }
-.label {
-  position: relative; padding: 58px 44px 92px; border-radius: 3px; color: #1a1c22; cursor: crosshair;
-  background: linear-gradient(100deg, #fff, #eceff5 30%, #fafbfd 55%, #e3e7f0);
-  box-shadow: 0 2px 0 #c9cfdd, 0 30px 50px rgb(5 12 44 / .5);
-  user-select: none; -webkit-user-select: none; touch-action: pan-y;
+.intro { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 20px 64px; align-items: end; padding: 64px 0 44px; }
+h1 { font-size: clamp(36px, 5vw, 66px); }
+.intro p { margin: 0 0 6px; color: var(--soft); }
+
+/* 桌面：滚动时先立起来，再钉在屏幕上依次演示四个功能 */
+.stage { perspective: 1600px; }
+.desk { position: relative; height: clamp(560px, 56vw, 690px); transform-origin: 50% 0; will-change: transform; overflow: hidden; border-radius: 20px; background: #0c4fae; box-shadow: 0 0 0 1px rgb(12 24 60 / .12), 0 40px 80px -30px rgb(12 34 90 / .45); }
+.desk > svg, .desk > canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.bar { position: relative; display: flex; gap: 20px; align-items: center; height: 30px; padding: 0 16px; background: rgb(255 255 255 / .2); color: #fff; font-size: 13px; }
+.bar b { font-weight: 600; }
+.bar svg { width: 17px; height: 17px; margin-left: auto; }
+.mail { position: absolute; left: 7%; top: 74px; width: min(640px, 53%); border-radius: 12px; background: #fff; box-shadow: 0 24px 60px rgb(4 20 66 / .35); }
+.mail header { justify-content: flex-start; gap: 8px; padding: 14px 16px; border-bottom: 1px solid #eceef2; }
+.mail header i { width: 12px; height: 12px; border-radius: 50%; background: #dcdfe6; }
+.mail article { padding: 26px 36px 40px; font: 16px/1.65 -apple-system, "Helvetica Neue", Arial, sans-serif; }
+.mail h3 { margin: 0 0 4px; font-size: 23px; font-weight: 600; letter-spacing: -.02em; }
+.mail small { color: #868a94; font-size: 13px; }
+.mail p { margin: 18px 0 0; }
+.pick { position: relative; }
+.pick::after { content: ""; position: absolute; inset: -7px -10px; border: 1px solid #fff; outline: 1.5px solid var(--accent); background: rgb(91 103 245 / .13); clip-path: inset(-2px 100% 100% -2px); opacity: 0; pointer-events: none; }
+.pick.no::after { inset: -4px -5px; }
+[data-mode=translate] .pick.all::after, [data-mode=text] .pick.no::after { opacity: 1; clip-path: inset(-3px); transition: clip-path .5s var(--ease); }
+.word { display: inline-block; }
+.fly { position: absolute; z-index: 3; color: var(--ink); font: 16px/1.65 -apple-system, "Helvetica Neue", Arial, sans-serif; white-space: nowrap; pointer-events: none; will-change: transform, opacity; }
+.float { position: absolute; z-index: 2; right: 4%; top: 250px; width: 420px; border-radius: 14px; box-shadow: 0 20px 56px rgb(4 20 66 / .42); opacity: 0; transform: translateY(10px) scale(.97); }
+.float i { position: absolute; background: #fff; transform-origin: 100% 50%; transform: scaleX(0); }
+[data-mode=translate] .translate, [data-mode=input] .input, [data-mode=text] .text { opacity: 1; transform: none; transition: opacity .25s .35s, transform .5s .35s var(--ease); }
+
+/* 面板：同一张截图切成工具栏和卡片，卡片才能各自动起来。--u 是截图里的 1 像素 */
+.panel { position: relative; container-type: inline-size; min-width: 960px; aspect-ratio: 1280 / 360; }
+.panel > div { --u: calc(100cqw / 1280); position: absolute; inset: 0; border-radius: calc(16 * var(--u)) calc(16 * var(--u)) 0 0; background: #f2f2f7; }
+.panel b, .panel s { position: absolute; background-image: var(--shot); background-size: calc(1280 * var(--u)) auto; }
+.panel b { inset: 0 0 auto; height: calc(54 * var(--u)); border-radius: inherit; }
+.panel s { left: calc((17.5 + 250 * var(--i)) * var(--u)); top: calc(57 * var(--u)); width: calc(241 * var(--u)); height: calc(285 * var(--u)); border-radius: calc(17 * var(--u)); background-position: calc((-17.5 - 250 * var(--i)) * var(--u)) calc(-57 * var(--u)); }
+.desk .panel { position: absolute; left: 0; bottom: 0; width: 100%; transform: translateY(104%); filter: drop-shadow(0 -10px 30px rgb(4 20 66 / .3)); }
+[data-mode=panel] .panel { transform: none; transition: transform .5s var(--ease); }
+
+/* 键盘 */
+.keys { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 32px; margin-top: 40px; }
+.keys button { padding: 0; border: 0; background: none; color: var(--soft); font: inherit; font-size: 15px; line-height: 1.6; text-align: left; cursor: pointer; }
+.keys span { display: flex; gap: 6px; margin-bottom: 16px; }
+.keys kbd { display: grid; place-items: center; width: 58px; height: 54px; border-radius: 10px; background: linear-gradient(#fff, #fafbfc); box-shadow: 0 0 0 1px #d3d6de, 0 3px 0 #c6cad4, 0 8px 14px rgb(20 30 60 / .08); color: var(--ink); font: 500 21px/1 -apple-system, "SF Pro Text", sans-serif; transition: transform .12s, box-shadow .12s; }
+.keys strong { display: block; color: var(--ink); font-size: 18px; font-weight: 600; }
+.keys button:hover kbd { background: #fff; }
+.keys [aria-pressed=true] kbd { transform: translateY(2px); background: var(--ink); color: #fff; box-shadow: 0 0 0 1px var(--ink), 0 1px 0 #000; }
+
+.record { padding: 168px 0 0; }
+.record h2, .facts h2, .install h2 { font-size: clamp(30px, 3.6vw, 46px); }
+.record p { max-width: 34em; margin: 18px 0 48px; color: var(--soft); }
+.record { overflow: clip; }
+.sheet .panel > div { background: none; }
+.sheet .panel s { box-shadow: 0 10px 30px rgb(20 30 60 / .1); will-change: transform; }
+
+.facts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 32px 64px; padding: 168px 0; }
+dl { margin: 0; }
+dl div { display: grid; grid-template-columns: 8em minmax(0, 1fr); gap: 24px; padding: 20px 0; border-top: 1px solid var(--line); }
+dl div:last-child { border-bottom: 1px solid var(--line); }
+dt { font-weight: 600; }
+dd { margin: 0; color: var(--soft); }
+
+.install { background: var(--ink); color: #fff; }
+.install .in { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 24px 64px; padding: 96px 0; }
+.install p { margin: 0; color: #a9adb9; }
+pre { overflow-x: auto; margin: 26px 0; color: #fff; font: 16px/2 ui-monospace, "SF Mono", Menlo, monospace; }
+
+h1 span { animation: rise .9s var(--ease) backwards; }
+h1 span + span { animation-delay: .09s; }
+@keyframes rise { from { opacity: 0; transform: translateY(.5em); clip-path: inset(0 0 100%); } }
+
+@media (min-width: 861px) and (min-height: 700px) {
+  .pinned .story { height: 400vh; }
+  .pinned .pin { position: sticky; top: 0; display: flex; flex-direction: column; justify-content: center; height: 100vh; }
+  .pinned .desk { height: min(690px, 100vh - 240px); }
+  .pinned .intro { padding-bottom: 12px; }
 }
-.label::before { content: ""; position: absolute; inset: 14px 10px auto; border-top: 4px dashed var(--thread); }
-.label svg { display: block; width: 100%; max-width: 330px; margin-bottom: 26px; }
-.label button {
-  display: block; width: fit-content; padding: 5px 0; border: 0; background: none; color: inherit; cursor: inherit;
-  font: 500 clamp(20px, 2.35vw, 31px)/1.3 "Helvetica Neue", Arial, sans-serif; letter-spacing: -.01em; text-align: left;
+@media (max-width: 860px) {
+  .in { width: calc(100% - 40px); }
+  .intro { grid-template-columns: minmax(0, 1fr); padding: 32px 0 32px; }
+  .desk { height: 600px; border-radius: 16px; }
+  .mail { left: 16px; right: 16px; top: 50px; width: auto; }
+  .mail article { padding: 18px 20px 26px; font-size: 15px; }
+  .float { right: 16px; top: auto; bottom: 24px; width: min(400px, 100% - 32px); }
+  .keys { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px 20px; }
+  .keys kbd { width: 48px; height: 46px; font-size: 18px; }
+  .record { padding-top: 104px; }
+  .facts { grid-template-columns: minmax(0, 1fr); padding: 104px 0; }
+  .install .in { grid-template-columns: minmax(0, 1fr); padding: 72px 0; }
+  dl div { grid-template-columns: 5.500em minmax(0, 1fr); gap: 16px; }
 }
-.box { position: absolute; border: 1.5px solid #fff; outline: 1.5px solid var(--accent); background: rgb(91 103 245 / .17); pointer-events: none; }
-.popup { position: relative; width: min(420px, 92%); margin: -58px -14px 0 auto; padding: 14px 16px 16px; border-radius: 14px; background: #fff; color: #17181c; box-shadow: 0 20px 50px rgb(5 12 44 / .45); }
-.popup div { display: flex; justify-content: space-between; align-items: center; color: #6d7078; font-size: 13px; }
-.popup kbd { padding: 1px 8px; border-radius: 6px; background: #eef0f4; font: inherit; color: #3a3d45; }
-.popup output { display: block; min-height: 3.2em; margin-top: 8px; font-size: 17px; line-height: 1.6; }
-
-/* 按键 */
-.key { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 4fr) minmax(0, 420px); gap: 24px 56px; align-items: center; padding: 72px 0; }
-.key + .key { border-top: 2px solid var(--ink); }
-.key b { color: var(--wool); font-size: clamp(88px, 13vw, 184px); font-weight: 700; line-height: 1; letter-spacing: -.04em; white-space: nowrap; }
-.key p { margin: 0; font-size: 20px; line-height: 1.65; }
-.key img { width: 100%; max-width: 420px; border-radius: 14px; box-shadow: 0 14px 40px rgb(16 26 51 / .2); }
-
-/* 面板贴着色块底边，和贴着屏幕底边弹出一样 */
-.drawer { overflow: hidden; padding-top: 72px; background: #1fb9b5; color: #06282f; }
-.drawer .in { display: grid; grid-template-columns: auto minmax(0, 30em); gap: 20px 72px; align-items: end; justify-content: space-between; padding-bottom: 56px; }
-.drawer b { font-size: clamp(76px, 12vw, 172px); font-weight: 700; line-height: 1; letter-spacing: -.04em; white-space: nowrap; }
-.drawer p { margin: 0; font-size: 20px; line-height: 1.65; }
-.drawer img { width: 100%; min-width: 1080px; max-width: none; }
-
-.plain { padding-block: 104px; }
-.plain h2, .install h2 { font-size: clamp(30px, 3.6vw, 46px); }
-.plain ul { margin: 40px 0 0; padding: 0; list-style: none; columns: 2; column-gap: 72px; }
-.plain li { break-inside: avoid; margin-bottom: 26px; font-size: 18px; }
-.install { padding-block: 80px 40px; }
-.install p { max-width: 38em; }
-pre { overflow-x: auto; margin: 28px 0; padding: 22px 26px; border-radius: 3px; background: #fff; color: var(--ink); font: 15px/1.9 ui-monospace, Menlo, monospace; }
-
-@media (max-width: 900px) {
-  .hero { grid-template-columns: minmax(0, 1fr); padding: 20px 0 64px; }
-  .demo { justify-self: start; }
-  .label { padding: 46px 22px 84px; }
-  .popup { margin-right: 0; }
-  .key { grid-template-columns: minmax(0, 1fr); padding: 48px 0; }
-  .drawer .in { grid-template-columns: minmax(0, 1fr); }
-  .plain { padding-block: 72px; }
-  .plain ul { columns: 1; }
-}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 </style>
 </head>
 <body>
-<div class="wool">
-  <header class="in">
-    <span class="name"><img src="images/icon.png" width="256" height="256" alt="">PasteLingo</span>
-    <a href="#install">安装</a>
-  </header>
-  <div class="hero in">
-    <div>
-      <h1><span>商品图里的洗标，</span><span>框一下就是中文。</span></h1>
-      <p>PasteLingo 是 Mac 菜单栏里的小工具，翻译屏幕上的字，也记着你复制过的东西。</p>
-      <p>这块洗标可以试：拖动鼠标框几行，或者点其中一行。</p>
-    </div>
-    <div class="demo">
-      <div class="label" id="label">
-        <svg viewBox="0 0 330 62" fill="none" stroke="#1a1c22" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
-          <path d="M4 16l8 40h52l8-40M4 18q8.500 8 17 0t17 0 17 0 17 0M29 46V33q0-4 4-4h12q4 0 4 4v13"/>
-          <path d="M137 8l30 48h-60zM112 14l50 42M162 14l-50 42"/>
-          <path d="M202 8h48v48h-48zM213 32h26"/>
-          <path d="M284 50h42l-5-24q-1-6-7-6h-20M284 50q2-16 18-16h20M290 10l32 48M322 10l-32 48"/>
-        </svg>
-        <button type="button">Hand wash cold.</button>
-        <button type="button">Do not bleach.</button>
-        <button type="button">Lay flat to dry.</button>
-        <button type="button">Colors may bleed during<br>the first few washes.</button>
-        <span class="box" id="box"></span>
-      </div>
-      <div class="popup">
-        <div><span>微软翻译</span><kbd>⌥S</kbd></div>
-        <output id="result">用冷水手洗。不要漂白。</output>
-      </div>
-    </div>
-  </div>
-</div>
+<header class="in">
+  <span><img src="images/icon.png" width="256" height="256" alt="">PasteLingo</span>
+  <a href="#install">安装</a>
+</header>
 
 <main>
   <div class="in">
-    <section class="key">
-      <b>⌥A</b>
-      <p>要回一句英文，先打中文。按回车出译文，再按一次就复制好了，切回去粘贴。</p>
-      <img src="images/popup-input.png" alt="输入一句关于发票的中文，下面是英文译文">
-    </section>
-    <section class="key">
-      <b>⌥D</b>
-      <p>视频里的取件码、图片上的编号，框一下，字就在剪贴板里了。这一步不联网。</p>
-      <img src="images/popup-text.png" alt="识别出的取件码，提示文字已复制">
-    </section>
+    <div class="intro">
+      <h1><span>屏幕上的外语，</span><span>框一下就能看懂。</span></h1>
+      <p>PasteLingo 是 Mac 菜单栏里的小工具。它翻译你框选的内容，也保存你复制过的内容。</p>
+    </div>
+
+    <div class="story" id="story"><div class="pin" id="pin">
+    <div class="stage"><div class="desk" id="desk" data-mode="translate">
+      <svg viewBox="0 0 1200 690" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <defs>
+          <linearGradient id="a" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#2fc4c6"/><stop offset="1" stop-color="#1767d8"/></linearGradient>
+          <linearGradient id="b" x1="0" y1="0" x2="1" y2=".6"><stop stop-color="#1a86d6"/><stop offset="1" stop-color="#0f47ab"/></linearGradient>
+          <linearGradient id="c" x1="0" y1="0" x2="1" y2=".5"><stop stop-color="#1565cf"/><stop offset="1" stop-color="#0a2f80"/></linearGradient>
+        </defs>
+        <path fill="url(#a)" d="M0 0h1200v690H0z"/>
+        <path fill="url(#b)" d="M0 330C260 210 420 420 700 300S1050 60 1200 90V690H0z"/>
+        <path fill="url(#c)" d="M0 560C300 430 520 640 800 500S1090 300 1200 310V690H0z"/>
+      </svg>
+      <canvas id="silk" aria-hidden="true"></canvas>
+      <div class="bar"><b>邮件</b><span>文件</span><span>编辑</span>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44">
+  
+  <mask id="gap" maskUnits="userSpaceOnUse" x="0" y="0" width="44" height="44">
+    <rect width="44" height="44" fill="#fff"/>
+    <rect x="14.5" y="14.5" width="32" height="32" rx="8" fill="#fff"/>
+  </mask>
+  <mask id="wen" maskUnits="userSpaceOnUse" x="0" y="0" width="44" height="44">
+    <rect width="44" height="44" fill="#fff"/>
+    <path d="M29.500 21 V23.200 M22.500 25 H36.500 M33.200 25 C31.800 30.500 28.300 34.300 23 36.300 M25.800 25 C27.200 30.500 30.700 34.300 36 36.300" fill="none" stroke="#fff" stroke-width="2.700" stroke-linecap="round" stroke-linejoin="round"/>
+  </mask>
+  <g mask="url(#gap)">
+    <rect x="4.500" y="6.500" width="26" height="32" rx="5" fill="none" stroke="#fff" stroke-width="3"/>
+    <rect x="10.500" y="2" width="14" height="9" rx="3" fill="#fff"/>
+  </g>
+  <rect x="17" y="17" width="25" height="25" rx="6" fill="#fff" mask="url(#wen)"/>
+</svg></div>
+      <div class="mail">
+        <header><i></i><i></i><i></i></header>
+        <article lang="en">
+          <h3>We missed you today</h3>
+          <small>Parcel notice</small>
+          <p class="pick all">Our driver tried to deliver your parcel at 2:40 pm, but no one was home. We will try again on Saturday between 9 am and noon.</p>
+          <p>If that time does not suit you, reply to this email or collect it from our depot. Please bring photo ID.</p>
+          <p>Tracking number: <span class="pick no">4471 0926 3358</span></p>
+        </article>
+      </div>
+      <div class="float translate"><img src="images/translate.png" alt="截图翻译的小窗，显示邮件第一段的中文译文"><i style="left:3.33%;top:28.74%;width:93.33%;height:14.37%"></i><i style="left:3.33%;top:43.10%;width:93.33%;height:14.37%"></i></div>
+      <div class="float input"><img src="images/input.png" alt="输入翻译的小窗，上面是中文回复，下面是英文译文"><i style="left:5.24%;top:13.92%;width:88.10%;height:12.66%;background:#f0f0f0"></i><i style="left:3.33%;top:75.95%;width:93.33%;height:15.19%"></i></div>
+      <div class="float text"><img src="images/text.png" alt="截图取字的小窗，快递单号已经复制"><i style="left:3.33%;top:57.78%;width:93.33%;height:24.44%"></i></div>
+      <div class="panel" role="img" aria-label="从屏幕底部升起的剪贴板面板" style="--shot:url(images/clipboard.png)"><div><b></b><s style="--i:0"></s><s style="--i:1"></s><s style="--i:2"></s><s style="--i:3"></s><s style="--i:4"></s></div></div>
+    </div>
+
+    </div>
+    <div class="keys" id="keys">
+      <button type="button" data-mode="translate" aria-pressed="true"><span><kbd>⌥</kbd><kbd>S</kbd></span><strong>截图翻译</strong>框住看不懂的那段</button>
+      <button type="button" data-mode="input" aria-pressed="false"><span><kbd>⌥</kbd><kbd>A</kbd></span><strong>输入翻译</strong>用中文写，拿英文回</button>
+      <button type="button" data-mode="text" aria-pressed="false"><span><kbd>⌥</kbd><kbd>D</kbd></span><strong>截图取字</strong>单号不用照着敲</button>
+      <button type="button" data-mode="panel" aria-pressed="false"><span><kbd>⇧</kbd><kbd>⌘</kbd><kbd>V</kbd></span><strong>剪贴板历史</strong>找回之前复制的</button>
+    </div>
+    </div></div>
   </div>
 
-  <section class="drawer">
-    <div class="in">
-      <b>⇧⌘V</b>
-      <p>刚才复制的车次，被后来复制的链接盖掉了。按这个，它还在。直接打字就能搜，回车就粘贴回去。</p>
-    </div>
-    <img src="images/clipboard.png" width="2880" height="720" alt="从屏幕底部弹出的剪贴板面板，排着文字、链接、颜色和文件卡片">
+  <section class="record in">
+    <h2>翻译过的也留着</h2>
+    <p>剪贴板和翻译是两份记录，按 tab 切换，清理一份不影响另一份。用原文或译文都能搜到。</p>
+    <div class="sheet" id="sheet"><div class="panel" role="img" aria-label="翻译记录面板，每张卡片上面是原文，下面是译文" style="--shot:url(images/translations.png)"><div><b></b><s style="--i:0"></s><s style="--i:1"></s><s style="--i:2"></s><s style="--i:3"></s><s style="--i:4"></s></div></div></div>
   </section>
 
-  <section class="plain in">
-    <h2>装之前要知道的</h2>
-    <ul>
-      <li>你翻译的那段文字会发给翻译服务。复制记录和截图都留在这台 Mac 上。</li>
-      <li>密码管理器标记为保密的内容，不会进记录。</li>
-      <li>默认用微软翻译，免费，不用注册。但它走的是非官方接口，哪天可能会失效。</li>
-      <li>也可以换成智谱 GLM，要填自己的 API Key。智谱有免费模型。</li>
-      <li>默认中英互译，其他语言译成中文。想固定译成日语、法语或别的，一共 14 种可选。</li>
-      <li>四个快捷键都能改。</li>
-      <li>没有 Windows 版。</li>
-    </ul>
+  <section class="facts in">
+    <h2>细节</h2>
+    <dl>
+      <div><dt>翻译成什么</dt><dd>中英互译，其他语言译成中文。也可以固定译成 14 种语言中的一种。</dd></div>
+      <div><dt>翻译服务</dt><dd>默认用微软翻译，免费，不用注册；走的是非官方接口，以后可能失效。也可以换成智谱 GLM，填自己的 API Key，有免费模型。</dd></div>
+      <div><dt>数据</dt><dd>只有要翻译的文字会发给翻译服务。记录存在本机，取字在本机完成，截图用完就删。</dd></div>
+      <div><dt>密码</dt><dd>密码管理器标记为保密的内容不会被记录。</dd></div>
+      <div><dt>快捷键</dt><dd>四个都可以改。</dd></div>
+      <div><dt>系统</dt><dd>macOS 11 或更高版本。没有 Windows 版。</dd></div>
+    </dl>
   </section>
 </main>
 
-<section class="wool" id="install">
-  <div class="install in">
+<section class="install" id="install">
+  <div class="in">
     <h2>安装</h2>
-    <p>现在还没有安装包，要自己编译。需要 macOS 11 以上，先装好 Node.js、Rust 和 Xcode 命令行工具。</p>
+    <div>
+      <p>还没有安装包，需要自己编译。先装好 Node.js、Rust 和 Xcode 命令行工具。</p>
 <pre><code>git clone https://github.com/xbzzoo/PasteLingo.git
 cd PasteLingo
 npm install &amp;&amp; npm run install:app</code></pre>
-    <p>第一次截图时，系统会要「录屏」权限；第一次自动粘贴时，会要「辅助功能」权限。</p>
+      <p>第一次截图时系统会要「录屏」权限，第一次自动粘贴时会要「辅助功能」权限。</p>
+    </div>
   </div>
 </section>
 
 <script>
 {
-  // 译文是微软翻译的真实结果，提前存在这里，网页本身不联网翻译
-  const translations = ["用冷水手洗。", "不要漂白。", "平放晾干。", "颜色在前几次洗涤时可能会晕染。"];
-  const label = document.getElementById("label");
-  const box = document.getElementById("box");
-  const result = document.getElementById("result");
-  const lines = [...label.querySelectorAll("button")];
-  let start = null;
-  let chosen = [0, 1];
+  const $ = (id) => document.getElementById(id);
+  const desk = $("desk"), story = $("story"), pin = $("pin"), silk = $("silk");
+  const buttons = [...document.querySelectorAll("#keys button")];
+  const modes = buttons.map((button) => button.dataset.mode);
+  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const wide = matchMedia("(min-width: 861px)");
+  const clamp = (value) => Math.min(1, Math.max(0, value));
+  const EASE = "cubic-bezier(.2, .8, .2, 1)";
+  let pulse = () => {};
 
-  const place = (left, top, right, bottom) =>
-    Object.assign(box.style, { left: `${left}px`, top: `${top}px`, width: `${right - left}px`, height: `${bottom - top}px` });
-  const show = () => {
-    const picked = chosen.map((i) => lines[i]);
-    const right = Math.max(...picked.map((el) => el.offsetLeft + el.offsetWidth));
-    const last = picked.at(-1);
-    place(picked[0].offsetLeft - 8, picked[0].offsetTop, right + 8, last.offsetTop + last.offsetHeight);
-    result.textContent = chosen.map((i) => translations[i]).join("");
+  /* ---------- 四段演示 ---------- */
+  // 把要翻译的那段拆成单词，才能一个个飞出去
+  const splitWords = (el) => {
+    const words = el.textContent.split(" ").map((text) => Object.assign(document.createElement("span"), { className: "word", textContent: text }));
+    el.replaceChildren(...words.flatMap((word, i) => (i ? [" ", word] : [word])));
+    return words;
   };
-  const area = (event) => {
-    const r = label.getBoundingClientRect();
-    const x = Math.min(Math.max(event.clientX - r.left, 0), r.width);
-    const y = Math.min(Math.max(event.clientY - r.top, 0), r.height);
+  const words = splitWords(desk.querySelector(".pick.all"));
+  const number = splitWords(desk.querySelector(".pick.no"));
+
+  // 桌面有 3D 倾斜，getBoundingClientRect 会带上透视变形，所以按布局位置累加
+  const at = (el) => {
+    let x = 0, y = 0;
+    for (let node = el; node && node !== desk; node = node.offsetParent) { x += node.offsetLeft; y += node.offsetTop; }
     return { x, y };
   };
 
-  label.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0) return;
-    start = area(event);
-    label.setPointerCapture(event.pointerId);
+  let running = [];
+  const run = (el, frames, options) => {
+    const animation = el.animate(frames, { fill: "both", easing: EASE, ...options });
+    running.push(animation);
+    return animation;
+  };
+  const reset = () => {
+    for (const animation of running) animation.cancel();
+    running = [];
+    for (const el of desk.querySelectorAll(".fly")) el.remove();
+  };
+  const wipe = (cover, delay, duration, easing = "cubic-bezier(.5, 0, .2, 1)") =>
+    run(cover, [{ transform: "scaleX(1)" }, { transform: "scaleX(0)" }], { delay, duration, easing });
+
+  /** 单词沿弧线飞进小窗，落点依次排在译文那几行上 */
+  const fly = (list, float, lines) => {
+    const box = at(float);
+    list.forEach((word, i) => {
+      const from = at(word);
+      const along = i / Math.max(1, list.length - 1);
+      const line = Math.min(lines.length - 1, Math.floor(along * lines.length));
+      const x = box.x + 20 + (along * lines.length - line) * (float.offsetWidth - 90) - from.x;
+      const y = box.y + lines[line] * float.offsetHeight - from.y;
+      const ghost = Object.assign(document.createElement("span"), { className: "fly", textContent: word.textContent, ariaHidden: "true" });
+      ghost.style.left = `${from.x}px`;
+      ghost.style.top = `${from.y}px`;
+      desk.append(ghost);
+      const lift = -46 - (i % 4) * 16;
+      run(ghost, [
+        { transform: "none", opacity: 0 },
+        { transform: "none", opacity: 1, offset: 0.06 },
+        { transform: `translate(${x * 0.42}px, ${y * 0.3 + lift}px) rotate(${(i % 5 - 2) * 5}deg) scale(1.12)`, opacity: 1, color: "#5b67f5", offset: 0.5 },
+        { transform: `translate(${x}px, ${y}px) scale(.8)`, opacity: 0.9, color: "#5b67f5", offset: 0.92 },
+        { transform: `translate(${x}px, ${y}px) scale(.8)`, opacity: 0, color: "#5b67f5" },
+      ], { delay: 520 + i * 26, duration: 1050, easing: "cubic-bezier(.45, 0, .25, 1)" });
+      run(word, [{ opacity: 1 }, { opacity: 0.22, offset: 0.12 }, { opacity: 0.22, offset: 0.7 }, { opacity: 1 }],
+        { delay: 520 + i * 26, duration: 1700, easing: "linear" });
+    });
+  };
+
+  const scenes = {
+    translate(float, covers) {
+      fly(words, float, [0.32, 0.46]);
+      wipe(covers[0], 1450, 620);
+      wipe(covers[1], 1850, 620);
+    },
+    input(float, covers) {
+      wipe(covers[0], 600, 1100, "steps(16)");
+      wipe(covers[1], 2000, 700);
+    },
+    text(float, covers) {
+      fly(number, float, [0.6]);
+      wipe(covers[0], 1450, 420);
+    },
+    panel() {
+      desk.querySelectorAll(".panel s").forEach((card, i) => run(card,
+        [{ transform: `translateY(${70 + i * 34}%) rotate(${3 + i}deg)` }, { transform: "none" }],
+        { delay: 90 + i * 65, duration: 850, easing: "cubic-bezier(.2, 1.25, .35, 1)" }));
+    },
+  };
+
+  /** 小窗出现在框选内容的下方，和真实使用时一样 */
+  const placeFloat = (mode, float) => {
+    float.style.top = "";
+    float.style.right = "";
+    if (!wide.matches || mode === "input") return;
+    const pick = desk.querySelector(mode === "text" ? ".pick.no" : ".pick.all");
+    const y = at(pick).y + pick.offsetHeight + 22;
+    float.style.top = `${Math.min(y, desk.offsetHeight - float.offsetHeight - 24)}px`;
+    if (mode === "text") float.style.right = "22%";
+  };
+
+  let current = "";
+  const show = (mode) => {
+    if (mode === current) return;
+    current = mode;
+    reset();
+    desk.dataset.mode = mode;
+    for (const button of buttons) button.setAttribute("aria-pressed", button.dataset.mode === mode);
+    const float = desk.querySelector(`.float.${mode}`);
+    if (float) placeFloat(mode, float);
+    if (calm) return;
+    pulse();
+    scenes[mode](float, float?.querySelectorAll("i"));
+  };
+
+  /* ---------- 滚动 ---------- */
+  if (!calm) document.documentElement.classList.add("pinned");
+  const pinned = () => getComputedStyle(pin).position === "sticky";
+  const cards = [...document.querySelectorAll("#sheet s")];
+  const bar = document.querySelector("#sheet b");
+
+  const onScroll = () => {
+    const vh = innerHeight;
+    const top = story.getBoundingClientRect().top;
+    if (!calm) {
+      const rise = clamp(top / (vh * 0.42));
+      desk.style.transform = rise ? `rotateX(${rise * 16}deg) scale(${1 - rise * 0.05})` : "none";
+
+      // 一叠卡片摊开成一排
+      const sheet = $("sheet").getBoundingClientRect();
+      const t = clamp((vh * 0.98 - sheet.top) / (vh * 0.55));
+      const folded = 1 - (1 - (1 - t) ** 3);
+      const step = (sheet.width < 960 ? 960 : sheet.width) * 250 / 1280;
+      const middle = sheet.width < 960 ? 0.3 : 2;
+      cards.forEach((card, i) => {
+        card.style.zIndex = cards.length - i;
+        card.style.transform = folded ? `translate(${(middle - i) * step * folded}px, ${i * 7 * folded}px) rotate(${(i - 1.5) * 5 * folded}deg)` : "none";
+      });
+      bar.style.opacity = clamp(t * 2 - 1);
+    }
+    if (pinned()) {
+      const progress = clamp(-top / (story.offsetHeight - vh));
+      show(modes[Math.min(modes.length - 1, Math.floor(progress * modes.length))]);
+    }
+  };
+  let queued = false;
+  const queue = () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => { queued = false; onScroll(); });
+  };
+  addEventListener("scroll", queue, { passive: true });
+  addEventListener("resize", queue);
+
+  const pick = (mode) => {
+    if (!pinned()) return show(mode);
+    const start = story.getBoundingClientRect().top + scrollY;
+    const step = (modes.indexOf(mode) + 0.5) / modes.length;
+    scrollTo({ top: start + step * (story.offsetHeight - innerHeight), behavior: "smooth" });
+  };
+  for (const button of buttons) button.addEventListener("click", () => pick(button.dataset.mode));
+  // 在网页上直接按这几组键也有反应
+  const shortcuts = { KeyS: "translate", KeyA: "input", KeyD: "text" };
+  addEventListener("keydown", (event) => {
+    const { altKey, shiftKey, metaKey, ctrlKey, code } = event;
+    const mode = altKey && !shiftKey && !metaKey && !ctrlKey ? shortcuts[code]
+      : shiftKey && metaKey && code === "KeyV" ? "panel" : undefined;
+    if (!mode) return;
+    event.preventDefault();
+    pick(mode);
   });
-  label.addEventListener("pointermove", (event) => {
-    if (!start) return;
-    const now = area(event);
-    place(Math.min(start.x, now.x), Math.min(start.y, now.y), Math.max(start.x, now.x), Math.max(start.y, now.y));
-  });
-  label.addEventListener("pointerup", (event) => {
-    if (!start) return;
-    const end = area(event);
-    const [top, bottom] = [Math.min(start.y, end.y), Math.max(start.y, end.y)];
-    start = null;
-    const hit = lines.flatMap((el, i) => (el.offsetTop < bottom + 1 && el.offsetTop + el.offsetHeight > top ? [i] : []));
-    if (hit.length) chosen = hit;
-    show();
-  });
-  label.addEventListener("pointercancel", () => { start = null; show(); });
-  // 键盘操作：Tab 到某一行后按回车
-  lines.forEach((el, i) => el.addEventListener("click", (event) => {
-    if (event.detail === 0) { chosen = [i]; show(); }
-  }));
-  new ResizeObserver(show).observe(label);
+
+  /* ---------- 壁纸：流动的绸面。不支持 WebGL 时露出下面的静态图 ---------- */
+  const startSilk = () => {
+    const gl = silk.getContext("webgl", { antialias: false, powerPreference: "low-power" });
+    if (!gl) return silk.remove();
+    const shader = (type, source) => {
+      const it = gl.createShader(type);
+      gl.shaderSource(it, source);
+      gl.compileShader(it);
+      return it;
+    };
+    const program = gl.createProgram();
+    gl.attachShader(program, shader(gl.VERTEX_SHADER, "attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}"));
+    gl.attachShader(program, shader(gl.FRAGMENT_SHADER, `precision highp float;
+      uniform vec2 size, mouse; uniform float time, wave;
+      void main() {
+        vec2 uv = gl_FragCoord.xy / size;
+        vec2 p = (uv - .5) * vec2(size.x / size.y, 1.) * 1.5 + mouse * .12;
+        float t = time * .16;
+        for (float i = 1.; i < 5.; i++) {
+          p.x += .42 / i * sin(i * 1.5 * p.y + t * 1.3 + i * 1.7);
+          p.y += .36 / i * cos(i * 1.3 * p.x - t + i * .8);
+        }
+        float fold = .5 + .5 * sin(p.x * 1.9 + p.y * 2.7);
+        float edge = pow(.5 + .5 * sin(p.x * 3.8 + p.y * 5.4 + .6), 7.);
+        vec3 deep = vec3(.027, .125, .38), blue = vec3(.075, .365, .87), teal = vec3(.13, .74, .76);
+        vec3 color = mix(deep, blue, smoothstep(.05, .75, fold));
+        color = mix(color, teal, smoothstep(.45, 1., fold * .55 + uv.y * .5 - uv.x * .28 + .12));
+        color += edge * vec3(.10, .17, .22);
+        // 切换功能时扫过一道光
+        float d = distance(uv, vec2(.7, .5)) - wave * 1.5;
+        color += exp(-d * d * 60.) * (1. - wave) * vec3(.22, .34, .42);
+        color += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5) * .018;
+        gl_FragColor = vec4(color, 1.);
+      }`));
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return silk.remove();
+    gl.useProgram(program);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.bindAttribLocation(program, 0, "a");
+    gl.vertexAttribPointer(gl.getAttribLocation(program, "a"), 2, gl.FLOAT, false, 0, 0);
+    const uniform = Object.fromEntries(["size", "mouse", "time", "wave"].map((name) => [name, gl.getUniformLocation(program, name)]));
+
+    const mouse = { x: 0, y: 0, tx: 0, ty: 0 };
+    let waveStart = -1e9, frame = 0, last = 0;
+    pulse = () => { waveStart = performance.now(); };
+    desk.addEventListener("pointermove", (event) => {
+      const r = desk.getBoundingClientRect();
+      mouse.tx = (event.clientX - r.left) / r.width - 0.5;
+      mouse.ty = 0.5 - (event.clientY - r.top) / r.height;
+    });
+    const fit = () => {
+      // 画面很柔，按布局尺寸渲染就够，不必跟着高分屏翻倍
+      silk.width = desk.offsetWidth;
+      silk.height = desk.offsetHeight;
+      gl.viewport(0, 0, silk.width, silk.height);
+    };
+    new ResizeObserver(fit).observe(desk);
+    fit();
+    const draw = (now) => {
+      frame = requestAnimationFrame(draw);
+      if (now - last < 30) return; // 约 30 帧，省电
+      last = now;
+      mouse.x += (mouse.tx - mouse.x) * 0.06;
+      mouse.y += (mouse.ty - mouse.y) * 0.06;
+      gl.uniform2f(uniform.size, silk.width, silk.height);
+      gl.uniform2f(uniform.mouse, mouse.x, mouse.y);
+      gl.uniform1f(uniform.time, now / 1000 + 20);
+      gl.uniform1f(uniform.wave, clamp((now - waveStart) / 1500));
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    };
+    // 看不见就停
+    new IntersectionObserver(([entry]) => {
+      cancelAnimationFrame(frame);
+      if (entry.isIntersecting) frame = requestAnimationFrame(draw);
+    }).observe(desk);
+  };
+  if (calm) silk.remove();
+  else startSilk();
+
+  // 等小窗图片加载好再演示，否则算不出落点
+  const ready = [...desk.querySelectorAll("img")].map((img) => img.decode().catch(() => {}));
+  desk.dataset.mode = "";
+  Promise.all(ready).then(() => { show("translate"); onScroll(); });
+  onScroll();
 }
 </script>
 </body>
