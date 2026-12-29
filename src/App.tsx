@@ -15,20 +15,27 @@ import {
 } from "react";
 import {
   deleteItem,
+  deleteTranslation,
+  type Entry,
   EVENTS,
   type Filter,
   getOverview,
   hidePanel,
-  type Item,
   listItems,
+  listTranslations,
+  openTranslation,
+  type Cursor,
   type Overview,
   pasteItem,
+  pasteTranslation,
   showMenu,
+  type Tab,
   translateItem,
 } from "./api";
 import { Card } from "./components/Card";
+import { TranslationCard } from "./components/TranslationCard";
 import { primaryKeycap, primaryPressed } from "./environment";
-import { canTranslate, FILTERS, PERIOD_LABEL } from "./itemType";
+import { canTranslate, FILTERS, PERIOD_LABEL, TABS } from "./itemType";
 
 /** 每页条数。一屏放 5～8 张卡，60 条够翻好几屏 */
 const PAGE_SIZE = 60;
@@ -49,13 +56,31 @@ const SEARCH_DELAY = 100;
  */
 const BACKSPACE_GUARD = 600;
 
-/** 列表连同加载它时用的筛选和搜索词，翻页时沿用同一组条件 */
-interface ListState {
-  items: Item[];
-  hasMore: boolean;
+/** 正在看什么。类型筛选只对剪贴板有意义 */
+interface View {
+  tab: Tab;
   filter: Filter;
+}
+
+/** 面板每次弹出时的样子 */
+const HOME: View = { tab: "clipboard", filter: "all" };
+
+/** 列表连同加载它时用的条件，翻页时沿用同一组条件 */
+interface ListState {
+  items: Entry[];
+  hasMore: boolean;
+  view: View;
   search: string;
 }
+
+const loadPage = (
+  view: View,
+  search: string,
+  cursor: Cursor | null,
+): Promise<Entry[]> =>
+  view.tab === "translation"
+    ? listTranslations(search, cursor, PAGE_SIZE)
+    : listItems(view.filter, search, cursor, PAGE_SIZE);
 
 /** 当前可见的卡片下标范围（不含 overscan） */
 interface Range {
@@ -64,13 +89,13 @@ interface Range {
 }
 
 export default function App() {
-  const [filter, setFilter] = useState<Filter>("all");
+  const [view, setView] = useState<View>(HOME);
   /** 搜索框里的文字，包括输入法还没上屏的拼音 */
   const [query, setQuery] = useState("");
   const [list, setList] = useState<ListState>({
     items: [],
     hasMore: false,
-    filter: "all",
+    view: HOME,
     search: "",
   });
   const [overview, setOverview] = useState<Overview | null>(null);
@@ -83,8 +108,8 @@ export default function App() {
   const generation = useRef(0);
   /** 正在翻页或正在从头加载时为 true，避免拿旧列表的游标去翻新条件的页 */
   const loading = useRef(false);
-  /** 事件回调里要读到最新的筛选和搜索词 */
-  const filterRef = useRef(filter);
+  /** 事件回调里要读到最新的标签、筛选和搜索词 */
+  const viewRef = useRef(view);
   const searchRef = useRef("");
   const searchTimer = useRef<number | undefined>(undefined);
   const composing = useRef(false);
@@ -97,20 +122,20 @@ export default function App() {
     [list.search],
   );
 
-  /** 从第一页重新加载列表和各类型计数。返回第一页；被更新的加载取代时返回 null */
-  const reload = useCallback(async (nextFilter: Filter, search: string) => {
+  /** 从第一页重新加载列表和计数。返回第一页；被更新的加载取代时返回 null */
+  const reload = useCallback(async (nextView: View, search: string) => {
     const gen = ++generation.current;
     loading.current = true;
     try {
       const [items, nextOverview] = await Promise.all([
-        listItems(nextFilter, search, null, PAGE_SIZE),
+        loadPage(nextView, search, null),
         getOverview(search),
       ]);
       if (gen !== generation.current) return null;
       setList({
         items,
         hasMore: items.length === PAGE_SIZE,
-        filter: nextFilter,
+        view: nextView,
         search,
       });
       setOverview(nextOverview);
@@ -130,12 +155,10 @@ export default function App() {
     const gen = generation.current;
     loading.current = true;
     try {
-      const page = await listItems(
-        list.filter,
-        list.search,
-        { updatedAt: last.updatedAt, id: last.id },
-        PAGE_SIZE,
-      );
+      const page = await loadPage(list.view, list.search, {
+        updatedAt: last.updatedAt,
+        id: last.id,
+      });
       if (gen !== generation.current) return;
       setList((prev) => ({
         ...prev,
@@ -153,10 +176,10 @@ export default function App() {
     if (listRef.current) listRef.current.scrollLeft = 0;
   };
 
-  const changeFilter = useCallback(
-    (next: Filter) => {
-      filterRef.current = next;
-      setFilter(next);
+  const changeView = useCallback(
+    (next: View) => {
+      viewRef.current = next;
+      setView(next);
       setSelected(0);
       scrollToStart();
       void reload(next, searchRef.current);
@@ -171,7 +194,7 @@ export default function App() {
       searchRef.current = text;
       setSelected(0);
       scrollToStart();
-      return reload(filterRef.current, text);
+      return reload(viewRef.current, text);
     },
     [reload],
   );
@@ -207,29 +230,29 @@ export default function App() {
   const focusSearch = () => inputRef.current?.focus();
 
   useEffect(() => {
-    changeFilter("all");
+    changeView(HOME);
 
     const unlisteners = [
       // 收起时已复位并加载好，这里再拉一次主要是刷新「x 分钟前」
       listen(EVENTS.willShow, () => {
         focusSearch();
-        void reload(filterRef.current, searchRef.current);
+        void reload(viewRef.current, searchRef.current);
       }),
-      // 趁看不见时复位到「全部 / 不搜索 / 第一条 / 最左」，下次弹出不闪
+      // 趁看不见时复位到「剪贴板 / 全部 / 不搜索 / 第一条 / 最左」，下次弹出不闪
       listen(EVENTS.didHide, () => {
         window.clearTimeout(searchTimer.current);
         setQuery("");
         searchRef.current = "";
-        changeFilter("all");
+        changeView(HOME);
       }),
       listen(EVENTS.updated, () =>
-        void reload(filterRef.current, searchRef.current),
+        void reload(viewRef.current, searchRef.current),
       ),
       // 显示范围变了：回到第一条
       listen(EVENTS.settings, () => {
         setSelected(0);
         scrollToStart();
-        void reload(filterRef.current, searchRef.current);
+        void reload(viewRef.current, searchRef.current);
       }),
     ];
     // 面板成为键盘焦点窗口时，光标回到搜索框
@@ -239,7 +262,7 @@ export default function App() {
       for (const unlisten of unlisteners) void unlisten.then((off) => off());
       window.removeEventListener("focus", focusSearch);
     };
-  }, [changeFilter, reload]);
+  }, [changeView, reload]);
 
   // 记录可见范围。只在范围变化时更新 state，滚动中不会每帧重渲染
   useLayoutEffect(() => {
@@ -298,26 +321,31 @@ export default function App() {
   }, [selected]);
 
   // 回车自动粘贴；双击只复制，避免粘进原 App 里没留意的输入框
-  const paste = async (item: Item, autoPaste = true) => {
+  const paste = async (item: Entry, autoPaste = true) => {
     try {
-      await pasteItem(item.id, autoPaste);
+      if (item.kind === "translation") {
+        await pasteTranslation(item.id, autoPaste);
+      } else {
+        await pasteItem(item.id, autoPaste);
+      }
     } catch (err) {
       console.error("paste failed", err);
     }
   };
 
-  const translate = async (item: Item) => {
-    if (!canTranslate(item)) return;
+  const translate = async (item: Entry) => {
     try {
-      await translateItem(item.id);
+      if (item.kind === "translation") await openTranslation(item.id);
+      else if (canTranslate(item)) await translateItem(item.id);
     } catch (err) {
       console.error("translate failed", err);
     }
   };
 
-  const remove = async (item: Item) => {
+  const remove = async (item: Entry) => {
     try {
-      await deleteItem(item.id);
+      if (item.kind === "translation") await deleteTranslation(item.id);
+      else await deleteItem(item.id);
       // 本地摘掉即可，不必整页重载；计数单独刷新
       setList((prev) => ({
         ...prev,
@@ -385,10 +413,16 @@ export default function App() {
           else void hidePanel();
           break;
         case "Tab": {
-          const index = FILTERS.findIndex(({ key }) => key === filter);
-          const step = event.shiftKey ? -1 : 1;
-          const next = (index + step + FILTERS.length) % FILTERS.length;
-          changeFilter(FILTERS[next].key);
+          if (!event.shiftKey) {
+            changeView({
+              tab: view.tab === "clipboard" ? "translation" : "clipboard",
+              filter: "all",
+            });
+          } else if (view.tab === "clipboard") {
+            const index = FILTERS.findIndex(({ key }) => key === view.filter);
+            const next = FILTERS[(index + 1) % FILTERS.length];
+            changeView({ tab: "clipboard", filter: next.key });
+          }
           break;
         }
         default:
@@ -425,12 +459,32 @@ export default function App() {
     <div className="sheet" onMouseDown={keepSearchFocus}>
       <header className="toolbar">
         <div className="toolbar-start">
+          <nav className="tabs">
+            {TABS.map(({ key, label }) => (
+              <button
+                key={key}
+                type="button"
+                className={`tab${view.tab === key ? " active" : ""}`}
+                onClick={() => changeView({ tab: key, filter: "all" })}
+              >
+                {label}
+                <span className="chip-count">
+                  {(key === "translation"
+                    ? (overview?.translations ?? 0)
+                    : (overview?.counts.all ?? 0)
+                  ).toLocaleString()}
+                </span>
+              </button>
+            ))}
+          </nav>
           <label className={`search${query ? " filled" : ""}`}>
             <SearchIcon />
             <input
               ref={inputRef}
               value={query}
-              placeholder="搜索全部记录"
+              placeholder={
+                view.tab === "translation" ? "搜索原文或译文" : "搜索剪贴板"
+              }
               spellCheck={false}
               autoComplete="off"
               autoCorrect="off"
@@ -452,13 +506,14 @@ export default function App() {
               </button>
             ) : null}
           </label>
+          {view.tab === "clipboard" ? (
           <nav className="filters">
             {FILTERS.map(({ key, label }) => (
               <button
                 key={key}
                 type="button"
-                className={`chip${filter === key ? " active" : ""}`}
-                onClick={() => changeFilter(key)}
+                className={`chip${view.filter === key ? " active" : ""}`}
+                onClick={() => changeView({ tab: "clipboard", filter: key })}
               >
                 {label}
                 <span className="chip-count">
@@ -467,12 +522,13 @@ export default function App() {
               </button>
             ))}
           </nav>
+          ) : null}
         </div>
         <div className="toolbar-end">
           <div className="hints">
             <kbd>←</kbd>
             <kbd>→</kbd> 选择
-            <kbd>↵</kbd> 粘贴
+            <kbd>↵</kbd> {view.tab === "translation" ? "粘贴译文" : "粘贴"}
             <kbd>{primaryKeycap()}</kbd>
             <kbd>T</kbd> 翻译
             {query ? (
@@ -485,7 +541,7 @@ export default function App() {
                 <kbd>⌫</kbd> 删除
               </>
             )}
-            <kbd>tab</kbd> 切换类型
+            <kbd>tab</kbd> 切换
             <kbd>esc</kbd> {query ? "清空搜索" : "关闭"}
           </div>
           <button
@@ -503,7 +559,11 @@ export default function App() {
 
       <main ref={listRef} className="list" onWheel={handleWheel}>
         {count === 0 ? (
-          <Empty overview={overview} search={list.search} />
+          <Empty
+            tab={list.view.tab}
+            overview={overview}
+            search={list.search}
+          />
         ) : (
           <div
             className="track"
@@ -511,17 +571,27 @@ export default function App() {
           >
             {list.items.slice(start, end).map((item, offset) => {
               const index = start + offset;
-              return (
+              const props = {
+                style: { left: PADDING_X + index * STRIDE },
+                terms,
+                selected: index === selected,
+                onSelect: () => setSelected(index),
+                onCopy: () => void paste(item, false),
+                onDelete: () => void remove(item),
+              };
+              return item.kind === "translation" ? (
+                <TranslationCard
+                  key={item.id}
+                  {...props}
+                  item={item}
+                  onOpen={() => void translate(item)}
+                />
+              ) : (
                 <Card
                   key={item.id}
-                  style={{ left: PADDING_X + index * STRIDE }}
+                  {...props}
                   item={item}
-                  terms={terms}
-                  selected={index === selected}
-                  onSelect={() => setSelected(index)}
-                  onCopy={() => void paste(item, false)}
                   onTranslate={() => void translate(item)}
-                  onDelete={() => void remove(item)}
                 />
               );
             })}
@@ -532,9 +602,27 @@ export default function App() {
   );
 }
 
-function Empty(props: { overview: Overview | null; search: string }) {
-  const { overview, search } = props;
+function Empty(props: {
+  tab: Tab;
+  overview: Overview | null;
+  search: string;
+}) {
+  const { tab, overview, search } = props;
   if (!overview) return null;
+
+  if (tab === "translation") {
+    if (search) {
+      return <div className="empty">没有找到「{search.trim()}」</div>;
+    }
+    return (
+      <div className="empty">
+        {overview.period === "all"
+          ? "还没有翻译记录"
+          : `${PERIOD_LABEL[overview.period]}没有翻译记录`}
+        <small>截图翻译、输入翻译，或翻译剪贴板里的记录，都会出现在这里</small>
+      </div>
+    );
+  }
 
   if (search) {
     return overview.counts.all > 0 ? (

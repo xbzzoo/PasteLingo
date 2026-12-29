@@ -2,6 +2,7 @@
 
 pub mod accelerator;
 pub mod detect;
+pub mod digest;
 pub mod geometry;
 pub mod language;
 pub mod paragraph;

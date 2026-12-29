@@ -12,7 +12,7 @@ use clipboard_rs::{Clipboard, ClipboardContent, ClipboardContext, ContentFormat,
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::config::Settings;
-use crate::core::{detect, png};
+use crate::core::{detect, digest, png};
 use crate::db::{Db, NewItem, StoredItem};
 use crate::platform::{Os, Platform};
 use crate::ui::menu;
@@ -127,7 +127,7 @@ fn text_item(
         None => rich(),
     };
     // 去重只看纯文本：同一段字从不同 App 复制出来算一条
-    let hash = hash("text", text.as_bytes());
+    let hash = digest::content("text", text.as_bytes());
     Some(NewItem::text(text, sub_kind, rich, hash))
 }
 
@@ -136,7 +136,7 @@ fn files_item(paths: Vec<String>) -> Option<NewItem> {
     if paths.is_empty() {
         return None;
     }
-    let hash = hash("files", paths.join("\n").as_bytes());
+    let hash = digest::content("files", paths.join("\n").as_bytes());
     Some(NewItem::files(&paths, hash))
 }
 
@@ -218,7 +218,7 @@ fn store_image(
         thumb,
         size,
         bytes_on_disk,
-        hash("image", digest.as_bytes()),
+        digest::content("image", digest.as_bytes()),
     ))
 }
 
@@ -236,17 +236,17 @@ fn write_thumbnail(png: &[u8], decoded: Option<RustImageData>, path: &Path) -> a
     Ok(())
 }
 
-/// 把截图识别出的文字存进历史，返回记录 id。文字为空时返回 None。
-pub fn save_text(app: &AppHandle, text: &str) -> anyhow::Result<Option<String>> {
+/// 截图取字：文字进剪贴板，也进剪贴板历史。
+pub fn copy_new_text(app: &AppHandle, text: &str) -> anyhow::Result<()> {
+    copy_text(text)?;
     let Some(item) = text_item(text.to_owned(), || (None, None)) else {
-        return Ok(None);
+        return Ok(());
     };
-    let id = app
-        .state::<Db>()
+    app.state::<Db>()
         .upsert(&item, app.state::<Settings>().get().max_items)?;
     let _ = app.emit(UPDATED_EVENT, ());
     menu::refresh_usage(app);
-    Ok(Some(id))
+    Ok(())
 }
 
 /// 写剪贴板并记下计数，监听线程就不会把它当成新复制的内容。
@@ -259,7 +259,7 @@ fn write_as_self(
     Ok(())
 }
 
-/// 复制原文或译文。不进历史：它们已经跟着那条记录存好了。
+/// 复制翻译的原文或译文。不进剪贴板历史：翻译记录里已经有了。
 pub fn copy_text(text: &str) -> anyhow::Result<()> {
     write_as_self(|ctx| clip(ctx.set_text(text.to_owned())))
 }
@@ -295,14 +295,6 @@ fn write_item(ctx: &ClipboardContext, item: &StoredItem, images_dir: &Path) -> a
         }
     }
     Ok(())
-}
-
-fn hash(kind: &str, data: &[u8]) -> String {
-    let mut hasher = blake3::Hasher::new();
-    hasher.update(kind.as_bytes());
-    hasher.update(b":");
-    hasher.update(data);
-    hasher.finalize().to_hex().to_string()
 }
 
 /// clipboard-rs 的错误是 `Box<dyn Error>`，转成 anyhow。
@@ -369,11 +361,5 @@ mod tests {
         let thumb = std::fs::read(&path).unwrap();
         assert_eq!(png::size(&thumb), Some((THUMB_MAX, 320)));
         std::fs::remove_file(&path).unwrap();
-    }
-
-    #[test]
-    fn hash_is_kind_scoped() {
-        assert_eq!(hash("text", b"a"), hash("text", b"a"));
-        assert_ne!(hash("text", b"a"), hash("files", b"a"));
     }
 }

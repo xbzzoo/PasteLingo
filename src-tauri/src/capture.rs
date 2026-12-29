@@ -1,4 +1,4 @@
-//! 截图 → 识别文字 → 存进历史 → 翻译或复制；翻译历史记录也走这里。
+//! 截图 → 识别文字 → 翻译或复制；翻译剪贴板记录也走这里。
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -66,13 +66,13 @@ fn show_error(app: &AppHandle, error: String, needs_screen_access: bool) {
         needs_screen_access,
         ..Snapshot::default()
     };
-    if let Err(err) = session::open(app, None, snapshot) {
+    if let Err(err) = session::open(app, snapshot) {
         log::error!("show error failed: {err:#}");
     }
 }
 
 async fn recognize(app: &AppHandle, image: PathBuf, mode: Mode) -> anyhow::Result<()> {
-    let task = session::open(app, None, Snapshot::default())?;
+    let task = session::open(app, Snapshot::default())?;
     let text = tauri::async_runtime::spawn_blocking(move || {
         Os::recognize_text(&image).map(paragraph::merge)
     })
@@ -90,21 +90,20 @@ async fn recognize(app: &AppHandle, image: PathBuf, mode: Mode) -> anyhow::Resul
         }
     };
 
-    let item_id = clipboard::save_text(app, &text)?;
     match mode {
         Mode::Translate => {
-            session::set_original(app, task, item_id.clone(), &text, Phase::Translating);
-            session::translate(app, task, item_id.as_deref(), &text, true).await;
+            session::set_original(app, task, &text, Phase::Translating);
+            session::translate(app, task, &text, true).await;
         }
         Mode::Text => {
-            clipboard::copy_text(&text)?;
-            session::set_original(app, task, item_id, &text, Phase::Recognized);
+            clipboard::copy_new_text(app, &text)?;
+            session::set_original(app, task, &text, Phase::Recognized);
         }
     }
     Ok(())
 }
 
-/// 翻译一条历史记录。图片先识别文字，识别结果作为新的文本记录保存。
+/// 翻译一条剪贴板记录，图片先识别文字。结果存成翻译记录，剪贴板记录不变。
 pub async fn translate_item(app: &AppHandle, id: &str) -> anyhow::Result<()> {
     let (item, images_dir) = {
         let db = app.state::<Db>();
@@ -114,14 +113,7 @@ pub async fn translate_item(app: &AppHandle, id: &str) -> anyhow::Result<()> {
     match item.kind.as_str() {
         "text" => {
             panel::hide(app)?;
-            let snapshot = Snapshot {
-                phase: Phase::Translating,
-                original: item.content.clone(),
-                ..Snapshot::default()
-            };
-            let task = session::open(app, Some(id.to_owned()), snapshot)?;
-            session::translate(app, task, Some(id), &item.content, true).await;
-            Ok(())
+            session::open_text(app, &item.content).await
         }
         "image" => {
             panel::hide(app)?;

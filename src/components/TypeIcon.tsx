@@ -2,7 +2,10 @@ import type { ReactNode } from "react";
 import type { TypeKey } from "../itemType";
 
 // 图形取自 Lucide（ISC 协议），只内联用到的几个，省掉图标库依赖
-const PATHS: Record<TypeKey, ReactNode> = {
+const PATHS: Record<TypeKey | "translation", ReactNode> = {
+  translation: (
+    <path d="m5 8 6 6M4 14l6-6 2-3M2 5h12M7 2h1M22 22l-5-10-5 10M14 18h6" />
+  ),
   text: <path d="M17 6.1H3M21 12.1H3M15.1 18H3" />,
   url: (
     <>
@@ -39,7 +42,7 @@ const PATHS: Record<TypeKey, ReactNode> = {
   ),
 };
 
-export function TypeIcon(props: { type: TypeKey }) {
+export function TypeIcon(props: { type: keyof typeof PATHS }) {
   return (
     <svg
       className="icon"

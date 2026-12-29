@@ -1,4 +1,4 @@
-import type { Filter, Item, Kind, Period, SubKind } from "./api";
+import type { Filter, Item, Kind, Period, SubKind, Tab } from "./api";
 
 /** 卡片上展示的类型：文本有子类型时用子类型，否则用大类 */
 export type TypeKey = Kind | SubKind;
@@ -30,6 +30,11 @@ export const FILTERS: { key: Filter; label: string }[] = [
   { key: "color", label: "颜色" },
   { key: "image", label: "图片" },
   { key: "files", label: "文件" },
+];
+
+export const TABS: { key: Tab; label: string }[] = [
+  { key: "clipboard", label: "剪贴板" },
+  { key: "translation", label: "翻译" },
 ];
 
 export const PERIOD_LABEL: Record<Period, string> = {

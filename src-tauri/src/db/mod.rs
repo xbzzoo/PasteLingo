@@ -1,4 +1,5 @@
-//! 本地存储：SQLite 单表 `items` + 图片文件目录。
+//! 本地存储：SQLite + 图片文件目录。`items` 是剪贴板记录，`translations` 是翻译记录
+//! （见 [`translations`]），两张表互不引用。
 //!
 //! ```text
 //! <app_data_dir>/
@@ -20,6 +21,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+mod translations;
+
 use anyhow::Context;
 use rusqlite::types::Value;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Row};
@@ -34,10 +37,12 @@ const VISIBLE_LINES: usize = 6;
 const VISIBLE_CHARS: usize = 120;
 /// 命中处靠后时预览从命中处附近开始，往前最多带这么多个字（不跨行）。
 const SNIPPET_LEAD: usize = 20;
+/// 图片没有可搜的文字，搜索时不出现。
+const NO_IMAGES: &str = " AND kind <> 'image'";
 
 /// 存在 `PRAGMA user_version` 里。编号接着 MiniPaste 往下排：v2 是它最后的格式，
-/// 所以 MiniPaste 的数据目录可以直接拿来用，打开时补上译文表就是 v3。
-const SCHEMA_VERSION: i64 = 3;
+/// 所以 MiniPaste 的数据目录可以直接拿来用。v3 的译文挂在剪贴板记录上，v4 起翻译记录独立。
+const SCHEMA_VERSION: i64 = 4;
 
 const CREATE_ITEMS: &str = "
 CREATE TABLE items (
@@ -56,19 +61,6 @@ CREATE TABLE items (
     rich       TEXT                         -- html / rtf 原文，粘贴时与纯文本一起写回
 );
 CREATE INDEX idx_items_recent ON items (updated_at, id, kind, sub_kind, bytes);
-";
-
-/// 译文单独成表：同一条记录以后可以有多种目标语言，列表查询也不必背着它。
-/// 原文内容不可变（hash 唯一），所以译文存下来就一直有效。
-const CREATE_TRANSLATIONS: &str = "
-CREATE TABLE translations (
-    item_id    TEXT    NOT NULL REFERENCES items(id) ON DELETE CASCADE,
-    target     TEXT    NOT NULL,            -- 目标语言，见 core::language::Lang
-    engine     TEXT    NOT NULL,            -- 翻译引擎 id
-    text       TEXT    NOT NULL,
-    created_at INTEGER NOT NULL,
-    PRIMARY KEY (item_id, target)
-) WITHOUT ROWID;
 ";
 
 /// 待入库的一条记录。用 [`NewItem::text`] 等构造，派生字段（预览、字数、大小）在构造时算好。
@@ -101,7 +93,7 @@ impl NewItem {
             height: None,
             char_count: content.chars().count() as i64,
             bytes: (content.len() + rich.as_ref().map_or(0, String::len)) as i64,
-            preview: content.chars().take(PREVIEW_CHARS).collect(),
+            preview: preview_of(&content),
             content,
             rich,
         }
@@ -169,7 +161,6 @@ pub struct ItemView {
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub updated_at: i64,
-    pub translated: bool,
 }
 
 /// 面板顶部的类型筛选。与前端 `FILTERS` 一一对应。
@@ -231,7 +222,6 @@ pub struct Cursor {
 ///
 /// 不建全文索引，直接 LIKE：最多一万条，扫一遍也就几毫秒；FTS5 的 trigram 分词又搜不了
 /// 两个字以内的词，中文最常搜的二字词恰好落在这里。LIKE 只对 ASCII 不分大小写，中文按原样匹配。
-/// 图片没有可搜的文字，搜索时不出现。
 #[derive(Debug, Clone)]
 pub struct Search {
     /// 转成 ASCII 小写的词。LIKE 本来就不分 ASCII 大小写，小写版用来在原文里定位命中处。
@@ -248,32 +238,20 @@ impl Search {
         (!terms.is_empty()).then_some(Self { terms })
     }
 
-    /// WHERE 片段，占位符按顺序绑定 [`Search::patterns`]。每个词在原文或译文里出现都算命中。
-    fn condition(&self) -> String {
-        let mut sql = String::from("kind <> 'image'");
-        for _ in &self.terms {
-            sql.push_str(
-                r" AND (content LIKE ? ESCAPE '\' OR EXISTS (SELECT 1 FROM translations t
-                         WHERE t.item_id = items.id AND t.text LIKE ? ESCAPE '\'))",
-            );
-        }
-        sql
-    }
-
-    fn patterns(&self) -> impl Iterator<Item = Value> + '_ {
-        self.terms.iter().flat_map(|term| {
+    /// 接在 WHERE 后面：每个词都要在 `columns` 的某一列里出现。
+    fn append_to(&self, sql: &mut String, args: &mut Vec<Value>, columns: &[&str]) {
+        for term in &self.terms {
             let escaped = term
                 .replace('\\', r"\\")
                 .replace('%', r"\%")
                 .replace('_', r"\_");
-            let pattern = Value::Text(format!("%{escaped}%"));
-            [pattern.clone(), pattern]
-        })
-    }
-
-    fn matches(&self, content: &str) -> bool {
-        let lower = content.to_ascii_lowercase();
-        self.terms.iter().any(|term| lower.contains(term.as_str()))
+            let any: Vec<String> = columns
+                .iter()
+                .map(|column| format!(r"{column} LIKE ? ESCAPE '\'"))
+                .collect();
+            sql.push_str(&format!(" AND ({})", any.join(" OR ")));
+            args.extend(columns.iter().map(|_| Value::Text(format!("%{escaped}%"))));
+        }
     }
 
     /// 长文本的命中处可能在预览之外，卡片上就看不出为什么搜到它。命中处靠后时，
@@ -302,6 +280,14 @@ impl Search {
             .collect();
         Some(format!("…{rest}"))
     }
+}
+
+/// 待清理的记录。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stats {
+    pub items: i64,
+    pub translations: i64,
+    pub bytes: u64,
 }
 
 /// 占用空间：数据库文件 + 图片文件。
@@ -336,8 +322,6 @@ impl Db {
         images_dir: PathBuf,
         db_path: Option<PathBuf>,
     ) -> anyhow::Result<Self> {
-        // 外键默认是关的，不开的话删记录不会带走译文
-        conn.pragma_update(None, "foreign_keys", true)?;
         migrate(&mut conn)?;
         Ok(Self {
             conn: Mutex::new(conn),
@@ -411,40 +395,6 @@ impl Db {
         Ok(id)
     }
 
-    /// 存一份译文；同一目标语言重新翻译时覆盖。记录已被删除时什么也不做。
-    pub fn save_translation(
-        &self,
-        item_id: &str,
-        target: &str,
-        engine: &str,
-        text: &str,
-    ) -> anyhow::Result<()> {
-        self.conn().execute(
-            "INSERT INTO translations (item_id, target, engine, text, created_at)
-             SELECT id, ?2, ?3, ?4, ?5 FROM items WHERE id = ?1
-             ON CONFLICT(item_id, target) DO UPDATE SET
-                engine = excluded.engine, text = excluded.text, created_at = excluded.created_at",
-            params![item_id, target, engine, text, now_ms()],
-        )?;
-        Ok(())
-    }
-
-    /// 已有的译文：`(引擎 id, 译文)`。
-    pub fn translation(
-        &self,
-        item_id: &str,
-        target: &str,
-    ) -> anyhow::Result<Option<(String, String)>> {
-        Ok(self
-            .conn()
-            .query_row(
-                "SELECT engine, text FROM translations WHERE item_id = ?1 AND target = ?2",
-                [item_id, target],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()?)
-    }
-
     /// 一页列表：`since` 之后、命中 `filter` 和 `search`、排在 `after` 之后的最多 `limit` 条，最近的在前。
     pub fn list(
         &self,
@@ -455,8 +405,7 @@ impl Db {
         limit: u32,
     ) -> anyhow::Result<Vec<ItemView>> {
         let mut sql = String::from(
-            "SELECT id, kind, sub_kind, preview, char_count, width, height, updated_at,
-                    (SELECT text FROM translations t WHERE t.item_id = items.id LIMIT 1)",
+            "SELECT id, kind, sub_kind, preview, char_count, width, height, updated_at",
         );
         if search.is_some() {
             // 搜索时要从原文里截命中处附近的一段做预览（这些行 LIKE 时已经读过，不多花 IO）。
@@ -472,9 +421,8 @@ impl Db {
         ));
         let mut args = vec![Value::from(since)];
         if let Some(search) = search {
-            sql.push_str(" AND ");
-            sql.push_str(&search.condition());
-            args.extend(search.patterns());
+            sql.push_str(NO_IMAGES);
+            search.append_to(&mut sql, &mut args, &["content"]);
         }
         if let Some(c) = after {
             sql.push_str(" AND (updated_at, id) < (?, ?)");
@@ -500,21 +448,10 @@ impl Db {
                 .to_string_lossy()
                 .into_owned()
         });
-        let translation: Option<String> = r.get(8)?;
         if let Some(search) = search {
-            if let Some(content) = r.get::<_, Option<String>>(9)? {
-                match &translation {
-                    // 只在译文里命中：卡片换成显示译文，否则看不出为什么搜到它
-                    Some(text) if !search.matches(&content) => {
-                        preview = search
-                            .snippet(text)
-                            .unwrap_or_else(|| text.chars().take(PREVIEW_CHARS).collect());
-                    }
-                    _ => {
-                        if let Some(snippet) = search.snippet(&content) {
-                            preview = snippet;
-                        }
-                    }
+            if let Some(content) = r.get::<_, Option<String>>(8)? {
+                if let Some(snippet) = search.snippet(&content) {
+                    preview = snippet;
                 }
             }
         }
@@ -528,7 +465,6 @@ impl Db {
             width: r.get(5)?,
             height: r.get(6)?,
             updated_at: r.get(7)?,
-            translated: translation.is_some(),
         })
     }
 
@@ -549,9 +485,8 @@ impl Db {
         );
         let mut args = vec![Value::from(since)];
         if let Some(search) = search {
-            sql.push_str(" AND ");
-            sql.push_str(&search.condition());
-            args.extend(search.patterns());
+            sql.push_str(NO_IMAGES);
+            search.append_to(&mut sql, &mut args, &["content"]);
         }
         let conn = self.conn();
         let values = conn
@@ -608,24 +543,31 @@ impl Db {
         Ok(())
     }
 
-    /// 最近使用时间早于 `before` 的记录有多少条、大约占多少字节（清理前的确认提示用）。
-    pub fn stats_before(&self, before: i64) -> anyhow::Result<(i64, u64)> {
-        let (count, bytes): (i64, i64) = self.conn().query_row(
+    /// 最近使用时间早于 `before` 的记录有多少、大约占多大（清理前的确认提示用）。
+    pub fn stats_before(&self, before: i64) -> anyhow::Result<Stats> {
+        let conn = self.conn();
+        let (items, item_bytes): (i64, i64) = conn.query_row(
             "SELECT count(*), ifnull(sum(bytes), 0) FROM items WHERE updated_at < ?1",
             [before],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
-        Ok((count, bytes.max(0) as u64))
+        let (translations, translation_bytes) = translations::stats_before(&conn, before)?;
+        Ok(Stats {
+            items,
+            translations,
+            bytes: (item_bytes + translation_bytes).max(0) as u64,
+        })
     }
 
-    /// 删除最近使用时间早于 `before` 的记录及其图片，再 VACUUM 把空间真正还给磁盘。
+    /// 删除最近使用时间早于 `before` 的剪贴板记录（连同图片）和翻译记录，再 VACUUM 把空间真正还给磁盘。
     pub fn delete_before(&self, before: i64) -> anyhow::Result<usize> {
         let conn = self.conn();
         let images: Vec<(String, String)> = conn
             .prepare("SELECT content, preview FROM items WHERE kind = 'image' AND updated_at < ?1")?
             .query_map([before], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<Result<_, _>>()?;
-        let deleted = conn.execute("DELETE FROM items WHERE updated_at < ?1", [before])?;
+        let deleted = conn.execute("DELETE FROM items WHERE updated_at < ?1", [before])?
+            + conn.execute("DELETE FROM translations WHERE updated_at < ?1", [before])?;
 
         // SQLite 删行只是把页标记为空闲，文件不会变小；不 VACUUM 的话「已占用」看起来纹丝不动
         conn.execute("VACUUM", [])?;
@@ -640,10 +582,11 @@ impl Db {
         Ok(deleted)
     }
 
-    /// 总条数，以及数据库文件（含 WAL）与图片文件加起来占的磁盘空间。
+    /// 两类记录的总条数，以及数据库文件（含 WAL）与图片文件加起来占的磁盘空间。
     pub fn usage(&self) -> anyhow::Result<Usage> {
         let (count, image_bytes): (i64, i64) = self.conn().query_row(
-            "SELECT count(*), ifnull(sum(CASE WHEN kind = 'image' THEN bytes END), 0) FROM items",
+            "SELECT count(*) + (SELECT count(*) FROM translations),
+                    ifnull(sum(CASE WHEN kind = 'image' THEN bytes END), 0) FROM items",
             [],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
@@ -673,6 +616,10 @@ impl Db {
     }
 }
 
+fn preview_of(text: &str) -> String {
+    text.chars().take(PREVIEW_CHARS).collect()
+}
+
 fn migrate(conn: &mut Connection) -> anyhow::Result<()> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     anyhow::ensure!(
@@ -686,7 +633,13 @@ fn migrate(conn: &mut Connection) -> anyhow::Result<()> {
     if version == 0 {
         tx.execute_batch(CREATE_ITEMS)?;
     }
-    tx.execute_batch(CREATE_TRANSLATIONS)?;
+    if version == 3 {
+        tx.execute_batch("ALTER TABLE translations RENAME TO translations_v3;")?;
+    }
+    tx.execute_batch(translations::CREATE)?;
+    if version == 3 {
+        tx.execute_batch(translations::UPGRADE_FROM_V3)?;
+    }
     tx.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};"))?;
     tx.commit()?;
     Ok(())
@@ -699,6 +652,8 @@ fn remove_file_quietly(path: &Path) {
         Err(err) => log::warn!("remove {path:?} failed: {err}"),
     }
 }
+
+pub use translations::TranslationView;
 
 pub fn now_ms() -> i64 {
     SystemTime::now()
@@ -717,11 +672,11 @@ mod tests {
         dir
     }
 
-    fn memory_db() -> Db {
+    pub(super) fn memory_db() -> Db {
         Db::with_connection(Connection::open_in_memory().unwrap(), temp_dir(), None).unwrap()
     }
 
-    fn text(content: &str) -> NewItem {
+    pub(super) fn text(content: &str) -> NewItem {
         NewItem::text(content.to_owned(), None, None, format!("h:{content}"))
     }
 
@@ -754,7 +709,7 @@ mod tests {
         items.into_iter().map(|i| i.preview).collect()
     }
 
-    fn all(db: &Db) -> Vec<String> {
+    pub(super) fn all(db: &Db) -> Vec<String> {
         previews(db.list(0, Filter::All, None, None, 1000).unwrap())
     }
 
@@ -1018,14 +973,26 @@ mod tests {
         db.upsert_at(&text("old"), 100, 20).unwrap();
         db.upsert_at(&text("new"), 100, 30).unwrap();
 
-        assert_eq!(db.stats_before(25).unwrap(), (2, 4 + 3));
-        assert_eq!(db.delete_before(25).unwrap(), 2);
+        let old = db.record_translation("旧", "en", 10).unwrap().id;
+        db.conn()
+            .execute(
+                "UPDATE translations SET updated_at = 10 WHERE id = ?1",
+                [&old],
+            )
+            .unwrap();
+        db.record_translation("新", "en", 10).unwrap();
+
+        let stats = db.stats_before(25).unwrap();
+        assert_eq!((stats.items, stats.translations), (2, 1));
+        assert_eq!(stats.bytes, 4 + 3 + 3);
+        assert_eq!(db.delete_before(25).unwrap(), 3);
+        assert_eq!(db.count_translations(0, None).unwrap(), 1);
 
         assert_eq!(all(&db), ["new"]);
         assert!(!db.images_dir().join("old.png").exists());
         assert!(!db.images_dir().join("old.thumb.png").exists());
 
-        assert_eq!(db.delete_before(i64::MAX).unwrap(), 1);
+        assert_eq!(db.delete_before(i64::MAX).unwrap(), 2);
         assert!(all(&db).is_empty());
     }
 
@@ -1072,13 +1039,14 @@ mod tests {
         );
 
         // 搜索时仍按索引顺序走，凑够一页就停，不会把命中的行全取出来再排序
+        let mut condition = NO_IMAGES.to_owned();
+        Search::parse("a b")
+            .unwrap()
+            .append_to(&mut condition, &mut Vec::new(), &["content"]);
         let search_plan = plan(&format!(
-            "SELECT id FROM items WHERE updated_at >= 0 AND {}
+            "SELECT id FROM items WHERE updated_at >= 0 {}
              ORDER BY updated_at DESC, id DESC LIMIT 60",
-            Search::parse("a b")
-                .unwrap()
-                .condition()
-                .replace('?', "'%a%'")
+            condition.replace('?', "'%a%'")
         ));
         assert!(search_plan.contains("idx_items_recent"), "{search_plan}");
         assert!(
@@ -1102,7 +1070,67 @@ mod tests {
         migrate(&mut conn).unwrap();
         let db = Db::with_connection(conn, temp_dir(), None).unwrap();
         assert_eq!(all(&db), ["old"]);
-        db.save_translation("x", "en", "fake", "OLD").unwrap();
+        db.record_translation("old", "en", 10).unwrap();
+    }
+
+    #[test]
+    fn upgrades_v3_by_splitting_the_two_kinds_of_records() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(CREATE_ITEMS).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE translations (
+                 item_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+                 target TEXT NOT NULL, engine TEXT NOT NULL, text TEXT NOT NULL,
+                 created_at INTEGER NOT NULL, PRIMARY KEY (item_id, target)
+             ) WITHOUT ROWID;
+             PRAGMA user_version = 3;",
+        )
+        .unwrap();
+        // (内容, 创建, 最近使用, 译文时间)
+        for (content, created, updated, translated) in [
+            ("captured", 1_000, 1_000, Some(1_400)),
+            ("copied then translated", 2_000, 2_000, Some(60_000)),
+            ("captured then copied", 3_000, 90_000, Some(3_400)),
+            ("copied", 4_000, 4_000, None),
+        ] {
+            conn.execute(
+                "INSERT INTO items (id, kind, hash, created_at, updated_at, preview, content)
+                 VALUES (?1, 'text', ?2, ?3, ?4, ?1, ?1)",
+                params![
+                    content,
+                    crate::core::digest::content("text", content.as_bytes()),
+                    created,
+                    updated
+                ],
+            )
+            .unwrap();
+            if let Some(at) = translated {
+                conn.execute(
+                    "INSERT INTO translations VALUES (?1, 'zh-Hans', 'a', '译文', ?2)",
+                    params![content, at],
+                )
+                .unwrap();
+            }
+        }
+
+        let db = Db::with_connection(conn, temp_dir(), None).unwrap();
+        assert_eq!(
+            all(&db),
+            ["captured then copied", "copied", "copied then translated"]
+        );
+        let translations: Vec<String> = db
+            .list_translations(0, None, None, 10)
+            .unwrap()
+            .into_iter()
+            .map(|t| t.original)
+            .collect();
+        assert_eq!(
+            translations,
+            ["copied then translated", "captured then copied", "captured"]
+        );
+        // 搬过来的译文能直接复用
+        let again = db.record_translation("captured", "zh-Hans", 10).unwrap();
+        assert_eq!(again.saved, Some(("a".to_owned(), "译文".to_owned())));
     }
 
     #[test]
@@ -1110,47 +1138,5 @@ mod tests {
         let mut conn = Connection::open_in_memory().unwrap();
         conn.execute_batch("PRAGMA user_version = 99;").unwrap();
         assert!(migrate(&mut conn).is_err());
-    }
-
-    #[test]
-    fn upsert_returns_stable_id_and_keeps_translation() {
-        let db = memory_db();
-        let id = db.upsert_at(&text("hello"), 10, 1).unwrap();
-        db.save_translation(&id, "zh-Hans", "a", "你好").unwrap();
-        assert_eq!(db.upsert_at(&text("hello"), 10, 2).unwrap(), id);
-        db.save_translation(&id, "zh-Hans", "b", "您好").unwrap();
-        assert_eq!(
-            db.translation(&id, "zh-Hans").unwrap(),
-            Some(("b".to_owned(), "您好".to_owned()))
-        );
-        assert_eq!(db.translation(&id, "en").unwrap(), None);
-        assert!(db.list(0, Filter::All, None, None, 1).unwrap()[0].translated);
-    }
-
-    #[test]
-    fn deleting_item_removes_translation_and_late_save_is_ignored() {
-        let db = memory_db();
-        let id = db.upsert_at(&text("hello"), 10, 1).unwrap();
-        db.save_translation(&id, "zh-Hans", "a", "你好").unwrap();
-        db.delete(&id).unwrap();
-        assert_eq!(db.translation(&id, "zh-Hans").unwrap(), None);
-        // 翻译途中记录被删：晚到的译文不报错，也不留下孤儿
-        db.save_translation(&id, "zh-Hans", "a", "你好").unwrap();
-        assert_eq!(db.translation(&id, "zh-Hans").unwrap(), None);
-    }
-
-    #[test]
-    fn search_covers_translations() {
-        let db = memory_db();
-        let id = db.upsert_at(&text("hello world"), 10, 1).unwrap();
-        db.save_translation(&id, "zh-Hans", "a", "你好，世界")
-            .unwrap();
-        db.upsert_at(&text("other"), 10, 2).unwrap();
-        assert_eq!(search(&db, Filter::All, "世界"), ["你好，世界"]);
-        assert_eq!(search(&db, Filter::All, "world 世界"), ["hello world"]);
-        assert_eq!(
-            db.counts(0, Search::parse("世界").as_ref()).unwrap()["all"],
-            1
-        );
     }
 }

@@ -34,14 +34,18 @@ pub fn run() {
     Os::install(builder)
         .invoke_handler(tauri::generate_handler![
             commands::list_items,
+            commands::list_translations,
             commands::get_overview,
             commands::paste_item,
+            commands::paste_translation,
             commands::delete_item,
+            commands::delete_translation,
             commands::hide_panel,
             commands::show_menu,
             commands::get_environment,
             commands::get_session,
             commands::translate_item,
+            commands::open_translation,
             commands::translate_again,
             commands::translate_input,
             commands::read_clipboard_text,

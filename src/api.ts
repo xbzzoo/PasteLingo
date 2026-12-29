@@ -22,9 +22,23 @@ export interface Item {
   width: number | null;
   height: number | null;
   updatedAt: number;
-  /** 已有译文 */
-  translated: boolean;
 }
+
+/** 与 Rust `db::TranslationView` 对应。kind 由前端补上，用来和剪贴板记录区分 */
+export interface Translation {
+  kind: "translation";
+  id: string;
+  /** 原文、译文的开头；搜索时可能是命中处附近的一段 */
+  original: string;
+  /** 还没翻成时为 null */
+  translated: string | null;
+  charCount: number;
+  updatedAt: number;
+}
+
+/** 面板里的两个标签，记录各自独立 */
+export type Tab = "clipboard" | "translation";
+export type Entry = Item | Translation;
 
 /** 分页游标：上一页最后一条 */
 export interface Cursor {
@@ -34,7 +48,9 @@ export interface Cursor {
 
 export interface Overview {
   period: Period;
+  /** 剪贴板各类型的条数 */
   counts: Record<Filter, number>;
+  translations: number;
 }
 
 /** 与 Rust 侧事件名常量保持一致 */
@@ -56,12 +72,29 @@ export const listItems = (
   cursor: Cursor | null,
   limit: number,
 ) => invoke<Item[]>("list_items", { filter, query, cursor, limit });
+export const listTranslations = async (
+  query: string,
+  cursor: Cursor | null,
+  limit: number,
+): Promise<Translation[]> => {
+  const rows = await invoke<Omit<Translation, "kind">[]>("list_translations", {
+    query,
+    cursor,
+    limit,
+  });
+  return rows.map((row) => ({ ...row, kind: "translation" }));
+};
 /** 搜索时 counts 是全部记录里命中的条数 */
 export const getOverview = (query: string) =>
   invoke<Overview>("get_overview", { query });
 /** autoPaste 为 false 时只复制到剪贴板并收起面板，不自动粘贴 */
 export const pasteItem = (id: string, autoPaste: boolean) =>
   invoke<void>("paste_item", { id, autoPaste });
+/** 粘贴译文，autoPaste 含义同上 */
+export const pasteTranslation = (id: string, autoPaste: boolean) =>
+  invoke<void>("paste_translation", { id, autoPaste });
+export const deleteTranslation = (id: string) =>
+  invoke<void>("delete_translation", { id });
 export const deleteItem = (id: string) => invoke<void>("delete_item", { id });
 export const hidePanel = () => invoke<void>("hide_panel");
 /** 坐标为相对面板左上角的 CSS 像素 */
@@ -71,6 +104,10 @@ export const showMenu = (x: number, y: number) =>
 /** 翻译一条记录：文本直接翻译，图片先识别文字。结果显示在翻译小窗里 */
 export const translateItem = (id: string) =>
   invoke<void>("translate_item", { id });
+
+/** 在翻译小窗里打开一条翻译记录 */
+export const openTranslation = (id: string) =>
+  invoke<void>("open_translation", { id });
 
 /** 与 Rust `commands::Environment` 对应 */
 export interface Environment {

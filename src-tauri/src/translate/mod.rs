@@ -12,6 +12,10 @@ use crate::core::language::Lang;
 /// 单次翻译的长度上限（字符）。小窗里也读不了更长的，还能避免误把整份日志发出去。
 const MAX_CHARS: usize = 20_000;
 
+pub fn fits(text: &str) -> bool {
+    text.chars().count() <= MAX_CHARS
+}
+
 #[async_trait]
 pub trait Translator: Send + Sync {
     /// 存进配置和数据库的标识，定下来就不能改。
@@ -76,7 +80,7 @@ impl Engines {
     }
 
     pub async fn translate(&self, id: &str, text: &str, target: Lang) -> Result<String, Error> {
-        if text.chars().count() > MAX_CHARS {
+        if !fits(text) {
             return Err(Error::TooLong);
         }
         self.pick(id).translate(text, target).await

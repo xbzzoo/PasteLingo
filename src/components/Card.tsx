@@ -1,7 +1,8 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
-import type { CSSProperties, MouseEvent, ReactNode } from "react";
+import type { CSSProperties, MouseEvent } from "react";
 import type { Item } from "../api";
 import { canTranslate, relativeTime, TYPE_LABEL, type TypeKey, typeKey } from "../itemType";
+import { highlight } from "./highlight";
 import { TypeIcon } from "./TypeIcon";
 
 const MAX_FILES_SHOWN = 5;
@@ -73,9 +74,7 @@ export function Card(props: CardProps) {
         <CardBody item={item} type={type} terms={terms} />
       </div>
 
-      <div className="card-foot">{describe(item)}
-        {item.translated ? <span className="card-translated">已翻译</span> : null}
-      </div>
+      <div className="card-foot">{describe(item)}</div>
     </div>
   );
 }
@@ -141,19 +140,6 @@ function CardBody(props: { item: Item; type: TypeKey; terms: string[] }) {
         </p>
       );
   }
-}
-
-/** 把 text 里的搜索词包上 <mark> */
-function highlight(text: string, terms: string[]): ReactNode {
-  if (terms.length === 0) return text;
-  // 长词优先，免得 "git" 先吃掉 "github" 的前半截；捕获组让 split 保留命中的部分
-  const pattern = [...terms]
-    .sort((a, b) => b.length - a.length)
-    .map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
-    .join("|");
-  return text
-    .split(new RegExp(`(${pattern})`, "i"))
-    .map((part, i) => (i % 2 === 1 ? <mark key={i}>{part}</mark> : part));
 }
 
 /** 长段落居中会很难读，只有短内容才居中 */

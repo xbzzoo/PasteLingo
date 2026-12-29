@@ -12,7 +12,7 @@ use crate::capture;
 use crate::clipboard::{self, UPDATED_EVENT};
 use crate::config::{Action, Period, Settings, Shortcuts};
 use crate::core::accelerator::Keycaps;
-use crate::db::{now_ms, Cursor, Db, Filter, ItemView, Search};
+use crate::db::{now_ms, Cursor, Db, Filter, ItemView, Search, TranslationView};
 use crate::platform::{Os, Platform};
 use crate::session::{self, Session, Snapshot};
 use crate::ui::{menu, panel, popup, shortcut};
@@ -57,27 +57,59 @@ pub async fn list_items(
         .map_err(to_msg)
 }
 
+/// 一页翻译记录，参数同 [`list_items`]。
+#[tauri::command]
+pub async fn list_translations(
+    app: AppHandle,
+    query: String,
+    cursor: Option<Cursor>,
+    limit: u32,
+) -> CmdResult<Vec<TranslationView>> {
+    let search = Search::parse(&query);
+    let period = app.state::<Settings>().get().period;
+    app.state::<Db>()
+        .list_translations(
+            since(period, search.as_ref()),
+            search.as_ref(),
+            cursor.as_ref(),
+            limit.clamp(1, MAX_PAGE),
+        )
+        .map_err(to_msg)
+}
+
 #[derive(Serialize)]
 pub struct Overview {
     period: Period,
     counts: BTreeMap<&'static str, i64>,
+    translations: i64,
 }
 
-/// 当前显示范围，以及范围内（搜索时为全部记录中命中的）每个类型的条数。
+/// 当前显示范围，以及范围内（搜索时为全部记录中命中的）剪贴板各类型、翻译记录的条数。
 #[tauri::command]
 pub async fn get_overview(app: AppHandle, query: String) -> CmdResult<Overview> {
     let search = Search::parse(&query);
     let period = app.state::<Settings>().get().period;
-    let counts = app
-        .state::<Db>()
-        .counts(since(period, search.as_ref()), search.as_ref())
-        .map_err(to_msg)?;
-    Ok(Overview { period, counts })
+    let since = since(period, search.as_ref());
+    let db = app.state::<Db>();
+    Ok(Overview {
+        period,
+        counts: db.counts(since, search.as_ref()).map_err(to_msg)?,
+        translations: db
+            .count_translations(since, search.as_ref())
+            .map_err(to_msg)?,
+    })
 }
 
 #[tauri::command]
 pub async fn delete_item(app: AppHandle, id: String) -> CmdResult<()> {
     app.state::<Db>().delete(&id).map_err(to_msg)?;
+    menu::refresh_usage(&app);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn delete_translation(app: AppHandle, id: String) -> CmdResult<()> {
+    app.state::<Db>().delete_translation(&id).map_err(to_msg)?;
     menu::refresh_usage(&app);
     Ok(())
 }
@@ -113,9 +145,33 @@ pub async fn paste_item(app: AppHandle, id: String, auto_paste: bool) -> CmdResu
         clipboard::write_back(&item, db.images_dir()).map_err(to_msg)?;
         db.touch(&id).map_err(to_msg)?;
     }
+    finish_paste(&app, auto_paste).await
+}
+
+/// 粘贴一条翻译记录的译文（还没有译文时粘贴原文）。
+#[tauri::command]
+pub async fn paste_translation(app: AppHandle, id: String, auto_paste: bool) -> CmdResult<()> {
+    if app.state::<Settings>().get().paste_sound {
+        Os::play_paste_sound(&app);
+    }
+    {
+        let db = app.state::<Db>();
+        let record = db
+            .translation(&id)
+            .map_err(to_msg)?
+            .ok_or_else(|| "这条记录已不存在".to_owned())?;
+        clipboard::copy_text(record.translated.as_ref().unwrap_or(&record.original))
+            .map_err(to_msg)?;
+        db.touch_translation(&id).map_err(to_msg)?;
+    }
+    finish_paste(&app, auto_paste).await
+}
+
+/// 内容已写进剪贴板：收起面板，需要时替用户按下粘贴键。
+async fn finish_paste(app: &AppHandle, auto_paste: bool) -> CmdResult<()> {
     let _ = app.emit(UPDATED_EVENT, ());
 
-    panel::hide(&app).map_err(to_msg)?;
+    panel::hide(app).map_err(to_msg)?;
     if !auto_paste {
         return Ok(());
     }
@@ -154,10 +210,24 @@ pub fn get_session(app: AppHandle) -> Snapshot {
     app.state::<Session>().snapshot()
 }
 
-/// 翻译一条历史记录（图片会先识别文字）。
+/// 翻译一条剪贴板记录（图片会先识别文字）。
 #[tauri::command]
 pub async fn translate_item(app: AppHandle, id: String) -> CmdResult<()> {
     capture::translate_item(&app, &id).await.map_err(to_msg)
+}
+
+/// 在小窗里打开一条翻译记录；还没有译文的会重新翻译。
+#[tauri::command]
+pub async fn open_translation(app: AppHandle, id: String) -> CmdResult<()> {
+    let record = app
+        .state::<Db>()
+        .translation(&id)
+        .map_err(to_msg)?
+        .ok_or_else(|| "这条记录已不存在".to_owned())?;
+    panel::hide(&app).map_err(to_msg)?;
+    session::open_text(&app, &record.original)
+        .await
+        .map_err(to_msg)
 }
 
 /// 翻译（或重新翻译）小窗里的原文。
@@ -168,8 +238,8 @@ pub async fn translate_again(app: AppHandle) {
 
 /// 翻译输入框里的文字。
 #[tauri::command]
-pub async fn translate_input(app: AppHandle, text: String) -> CmdResult<()> {
-    session::submit_input(&app, &text).await.map_err(to_msg)
+pub async fn translate_input(app: AppHandle, text: String) {
+    session::submit_input(&app, &text).await;
 }
 
 /// 输入框里粘贴用。macOS 上没有「编辑」菜单，系统不会替我们处理粘贴键。

@@ -447,13 +447,14 @@ fn toggle_tray(app: &AppHandle) {
 fn clean(app: &AppHandle, age: Age) {
     let db = app.state::<Db>();
     let before = age.before(now_ms());
-    let (count, estimate) = match db.stats_before(before) {
+    let stats = match db.stats_before(before) {
         Ok(stats) => stats,
         Err(err) => {
             log::error!("count items to clean failed: {err:#}");
             return;
         }
     };
+    let count = stats.items + stats.translations;
     if count == 0 {
         let message = match age {
             Age::All => "历史记录是空的。".to_owned(),
@@ -465,14 +466,19 @@ fn clean(app: &AppHandle, age: Age) {
 
     // 全部删除时直接用实际占用；部分删除只能按记录大小估算
     let freed = match age {
-        Age::All => db.usage().map_or(estimate, |u| u.bytes),
-        _ => estimate,
+        Age::All => db.usage().map_or(stats.bytes, |u| u.bytes),
+        _ => stats.bytes,
     };
     let title = match age {
         Age::All => format!("删除全部 {} 条记录？", format_count(count)),
         _ => format!("删除{}的 {} 条记录？", age.describe(), format_count(count)),
     };
-    let message = format!("大约释放 {}，删除后无法恢复。", format_bytes(freed));
+    let message = format!(
+        "剪贴板 {} 条，翻译 {} 条。\n大约释放 {}，删除后无法恢复。",
+        format_count(stats.items),
+        format_count(stats.translations),
+        format_bytes(freed)
+    );
     if !Os::confirm(&title, &message, "删除", true) {
         return;
     }

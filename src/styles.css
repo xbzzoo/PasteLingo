@@ -92,8 +92,42 @@ button {
 
 .toolbar-start {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 12px;
+}
+
+/* 剪贴板 / 翻译 */
+.tabs {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--chip-bg);
+}
+
+.tab {
+  height: 26px;
+  padding: 0 12px;
+  border-radius: 7px;
+  color: var(--text-secondary);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.tab:hover {
+  color: var(--text);
+}
+
+.tab.active {
+  background: var(--card-bg);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+
+.tab .chip-count {
+  margin-left: 5px;
 }
 
 .filters {
@@ -169,6 +203,7 @@ mark {
   border-radius: 14px;
   background: var(--chip-bg);
   color: var(--text-secondary);
+  white-space: nowrap;
   transition: background 0.15s, color 0.15s;
 }
 
@@ -389,9 +424,48 @@ kbd + kbd {
   overflow: hidden;
 }
 
-.card-translated {
-  margin-left: 8px;
-  color: var(--accent);
+.type-translation { --type: var(--accent); }
+
+.card-translation {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding: 10px 12px;
+  overflow: hidden;
+}
+
+.card-translation p {
+  display: -webkit-box;
+  flex-shrink: 0;
+  margin: 0;
+  overflow: hidden;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  -webkit-box-orient: vertical;
+}
+
+.card-translation .card-original {
+  color: var(--text-secondary);
+  font-size: 12px;
+  -webkit-line-clamp: 3;
+}
+
+/* 分隔线画在译文上方：画在原文下方的话，内边距里会露出被截掉的那一行 */
+.card-translation p + p {
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.card-translation .card-result {
+  font-size: 14px;
+  -webkit-line-clamp: 6;
+}
+
+.card-translation .card-untranslated {
+  color: var(--text-secondary);
 }
 
 .card-foot {

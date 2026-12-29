@@ -7,12 +7,12 @@ use std::sync::{Mutex, MutexGuard};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::clipboard::{self, UPDATED_EVENT};
+use crate::clipboard::UPDATED_EVENT;
 use crate::config::Settings;
 use crate::core::language;
 use crate::db::Db;
-use crate::translate::{Engines, Error};
-use crate::ui::popup;
+use crate::translate::{self, Engines, Error};
+use crate::ui::{menu, popup};
 
 const CHANGED_EVENT: &str = "session://changed";
 
@@ -52,7 +52,6 @@ pub struct Snapshot {
 #[derive(Default)]
 struct State {
     task: u64,
-    item_id: Option<String>,
     snapshot: Snapshot,
 }
 
@@ -69,10 +68,9 @@ impl Session {
     }
 
     /// 开始一个新任务，返回任务编号。
-    fn begin(&self, item_id: Option<String>, snapshot: Snapshot) -> u64 {
+    fn begin(&self, snapshot: Snapshot) -> u64 {
         let mut state = self.lock();
         state.task += 1;
-        state.item_id = item_id;
         let version = state.snapshot.version + 1;
         state.snapshot = Snapshot {
             version,
@@ -98,14 +96,20 @@ impl Session {
     }
 }
 
+/// 翻译记录变了：面板刷新列表，菜单刷新占用空间。
+fn notify(app: &AppHandle) {
+    let _ = app.emit(UPDATED_EVENT, ());
+    menu::refresh_usage(app);
+}
+
 fn publish(app: &AppHandle, snapshot: &Snapshot) {
     let _ = app.emit_to(popup::LABEL, CHANGED_EVENT, snapshot);
 }
 
 /// 换上新内容并打开小窗。
-pub fn open(app: &AppHandle, item_id: Option<String>, snapshot: Snapshot) -> anyhow::Result<u64> {
+pub fn open(app: &AppHandle, snapshot: Snapshot) -> anyhow::Result<u64> {
     let session = app.state::<Session>();
-    let task = session.begin(item_id, snapshot);
+    let task = session.begin(snapshot);
     publish(app, &session.snapshot());
     popup::open(app)?;
     Ok(task)
@@ -118,31 +122,38 @@ pub fn open_input(app: &AppHandle) {
         editable: true,
         ..Snapshot::default()
     };
-    if let Err(err) = open(app, None, snapshot) {
+    if let Err(err) = open(app, snapshot) {
         log::error!("open input failed: {err:#}");
     }
 }
 
-/// 翻译输入框里的文字，和截图识别的一样进历史。小窗已经开着，只换内容。
-pub async fn submit_input(app: &AppHandle, text: &str) -> anyhow::Result<()> {
+/// 打开小窗翻译一段现成的文字，翻过的直接显示。
+pub async fn open_text(app: &AppHandle, text: &str) -> anyhow::Result<()> {
+    let snapshot = Snapshot {
+        phase: Phase::Translating,
+        original: text.to_owned(),
+        ..Snapshot::default()
+    };
+    let task = open(app, snapshot)?;
+    translate(app, task, text, true).await;
+    Ok(())
+}
+
+/// 翻译输入框里的文字。小窗已经开着，只换内容。
+pub async fn submit_input(app: &AppHandle, text: &str) {
     let text = text.trim();
     if text.is_empty() {
-        return Ok(());
+        return;
     }
-    let item_id = clipboard::save_text(app, text)?;
     let session = app.state::<Session>();
-    let task = session.begin(
-        item_id.clone(),
-        Snapshot {
-            phase: Phase::Translating,
-            editable: true,
-            original: text.to_owned(),
-            ..Snapshot::default()
-        },
-    );
+    let task = session.begin(Snapshot {
+        phase: Phase::Translating,
+        editable: true,
+        original: text.to_owned(),
+        ..Snapshot::default()
+    });
     publish(app, &session.snapshot());
-    translate(app, task, item_id.as_deref(), text, true).await;
-    Ok(())
+    translate(app, task, text, true).await;
 }
 
 /// 更新小窗内容，返回任务是否仍然有效。
@@ -156,17 +167,12 @@ pub fn update(app: &AppHandle, task: u64, change: impl FnOnce(&mut Snapshot)) ->
     }
 }
 
-/// 识别完成，记下原文和它在历史里的记录。
-pub fn set_original(app: &AppHandle, task: u64, item_id: Option<String>, text: &str, phase: Phase) {
+/// 识别完成，记下原文。
+pub fn set_original(app: &AppHandle, task: u64, text: &str, phase: Phase) {
     update(app, task, |s| {
         s.original = text.to_owned();
         s.phase = phase;
     });
-    let session = app.state::<Session>();
-    let mut state = session.lock();
-    if state.task == task {
-        state.item_id = item_id;
-    }
 }
 
 pub fn fail(app: &AppHandle, task: u64, message: String) {
@@ -176,8 +182,8 @@ pub fn fail(app: &AppHandle, task: u64, message: String) {
     });
 }
 
-/// 翻译并显示。`reuse` 为 true 时优先用历史里存过的译文，不再发请求。
-pub async fn translate(app: &AppHandle, task: u64, item_id: Option<&str>, text: &str, reuse: bool) {
+/// 翻译并显示，同时存进翻译记录。`reuse` 为 true 时优先用以前的译文，不再发请求。
+pub async fn translate(app: &AppHandle, task: u64, text: &str, reuse: bool) {
     let engines = app.state::<Engines>();
     let db = app.state::<Db>();
     let target = language::target_for(text);
@@ -190,12 +196,17 @@ pub async fn translate(app: &AppHandle, task: u64, item_id: Option<&str>, text: 
         });
     };
 
-    if let Some(id) = item_id.filter(|_| reuse) {
-        match db.translation(id, target.id()) {
-            Ok(Some((engine, saved))) => return done(&engine, saved),
-            Ok(None) => {}
-            Err(err) => log::warn!("read saved translation failed: {err:#}"),
-        }
+    let recorded = if translate::fits(text) {
+        db.record_translation(text, target.id(), app.state::<Settings>().get().max_items)
+            .inspect_err(|err| log::error!("record translation failed: {err:#}"))
+            .ok()
+    } else {
+        None // 太长，下面会直接报错，不必存
+    };
+    notify(app);
+    let (record_id, saved) = recorded.map_or((None, None), |r| (Some(r.id), r.saved));
+    if let Some((engine, translated)) = saved.filter(|_| reuse) {
+        return done(&engine, translated);
     }
 
     let id = app.state::<Settings>().get().translator;
@@ -210,11 +221,9 @@ pub async fn translate(app: &AppHandle, task: u64, item_id: Option<&str>, text: 
     match engines.translate(&id, text, target).await {
         Ok(translated) => {
             // 小窗已经关掉也照存：请求已经发出去了，下次不必再翻一遍
-            if let Some(item_id) = item_id {
-                match db.save_translation(item_id, target.id(), engine.id(), &translated) {
-                    Ok(()) => {
-                        let _ = app.emit(UPDATED_EVENT, ());
-                    }
+            if let Some(record_id) = record_id {
+                match db.finish_translation(&record_id, engine.id(), &translated) {
+                    Ok(()) => notify(app),
                     Err(err) => log::error!("save translation failed: {err:#}"),
                 }
             }
@@ -231,17 +240,13 @@ pub async fn translate(app: &AppHandle, task: u64, item_id: Option<&str>, text: 
 
 /// 翻译小窗里现有的原文：取字之后想看译文，或失败后重试。
 pub async fn translate_again(app: &AppHandle) {
-    let (task, item_id, text) = {
+    let (task, text) = {
         let session = app.state::<Session>();
         let state = session.lock();
-        (
-            state.task,
-            state.item_id.clone(),
-            state.snapshot.original.clone(),
-        )
+        (state.task, state.snapshot.original.clone())
     };
     if !text.is_empty() {
-        translate(app, task, item_id.as_deref(), &text, false).await;
+        translate(app, task, &text, false).await;
     }
 }
 
@@ -252,8 +257,8 @@ mod tests {
     #[test]
     fn stale_task_cannot_touch_new_content() {
         let session = Session::default();
-        let old = session.begin(None, Snapshot::default());
-        let new = session.begin(None, Snapshot::default());
+        let old = session.begin(Snapshot::default());
+        let new = session.begin(Snapshot::default());
         assert!(session
             .update(old, |s| s.translated = "旧".into())
             .is_none());
