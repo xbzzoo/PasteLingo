@@ -17,6 +17,7 @@ use crate::db::{now_ms, Cursor, Db, Filter, ItemView, Search, TranslationView};
 use crate::platform::{Os, Platform};
 use crate::session::{self, Session, Snapshot};
 use crate::translate::{Engines, Error, Options, Translator};
+use crate::ui::menu::PanelMenu;
 use crate::ui::{menu, panel, popup, shortcut, translator};
 
 type CmdResult<T> = Result<T, String>;
@@ -84,6 +85,9 @@ pub struct Overview {
     period: Period,
     counts: BTreeMap<&'static str, i64>,
     translations: i64,
+    /// 占用空间超过上限时是占用大小（如「320 MB」），提示用户清理；否则为 null
+    #[serde(rename = "storageWarning")]
+    storage_warning: Option<String>,
 }
 
 /// 当前显示范围，以及范围内（搜索时为全部记录中命中的）剪贴板各类型、翻译记录的条数。
@@ -99,6 +103,7 @@ pub async fn get_overview(app: AppHandle, query: String) -> CmdResult<Overview> 
         translations: db
             .count_translations(since, search.as_ref())
             .map_err(to_msg)?,
+        storage_warning: menu::storage_warning(db.usage().map_err(to_msg)?.bytes),
     })
 }
 
@@ -121,10 +126,10 @@ pub fn hide_panel(app: AppHandle) -> CmdResult<()> {
     panel::hide(&app).map_err(to_msg)
 }
 
-/// 在面板上弹出设置菜单。async：弹出后主线程进入菜单的事件循环，不能在 IPC 回调里同步等它。
+/// 在面板上弹出设置菜单或清理菜单。async：弹出后主线程进入菜单的事件循环，不能在 IPC 回调里同步等它。
 #[tauri::command]
-pub async fn show_menu(app: AppHandle, x: f64, y: f64) -> CmdResult<()> {
-    menu::popup_on_panel(&app, x, y).map_err(to_msg)
+pub async fn show_menu(app: AppHandle, menu: PanelMenu, x: f64, y: f64) -> CmdResult<()> {
+    menu::popup_on_panel(&app, menu, x, y).map_err(to_msg)
 }
 
 /// 提示音 → 写回剪贴板 → 收起面板 →（`auto_paste` 时）模拟粘贴。

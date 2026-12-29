@@ -229,6 +229,24 @@ mark {
   min-width: 0;
 }
 
+.storage-warning {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 14px;
+  background: #c2410c;
+  color: #fff;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.storage-warning:hover {
+  background: #9a3412;
+}
+
 .menu-button {
   display: inline-flex;
   align-items: center;

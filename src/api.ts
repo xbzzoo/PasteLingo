@@ -53,6 +53,8 @@ export interface Overview {
   /** 剪贴板各类型的条数 */
   counts: Record<Filter, number>;
   translations: number;
+  /** 占用空间过大时是占用大小（如「320 MB」），否则为 null */
+  storageWarning: string | null;
 }
 
 /** 与 Rust 侧事件名常量保持一致 */
@@ -100,8 +102,8 @@ export const deleteTranslation = (id: string) =>
 export const deleteItem = (id: string) => invoke<void>("delete_item", { id });
 export const hidePanel = () => invoke<void>("hide_panel");
 /** 坐标为相对面板左上角的 CSS 像素 */
-export const showMenu = (x: number, y: number) =>
-  invoke<void>("show_menu", { x, y });
+export const showMenu = (menu: "settings" | "clean", x: number, y: number) =>
+  invoke<void>("show_menu", { menu, x, y });
 
 /** 翻译一条记录：文本直接翻译，图片先识别文字。结果显示在翻译小窗里 */
 export const translateItem = (id: string) =>

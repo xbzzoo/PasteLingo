@@ -4,6 +4,7 @@
 //! 托盘菜单按剪贴板、翻译两个功能分组。两个菜单共用同一批菜单项实例（muda 允许一个菜单项挂在多个菜单下，状态自动同步），
 //! 勾选状态、占用空间的文字只改一处。
 
+use serde::Deserialize;
 use tauri::image::Image;
 use tauri::menu::{
     CheckMenuItem, IsMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu,
@@ -28,6 +29,8 @@ pub const SETTINGS_EVENT: &str = "settings://changed";
 /// 显示给用户的产品名，与 tauri.conf.json 的 productName 一致。
 const APP_NAME: &str = "PasteLingo";
 const TRAY_ID: &str = "main";
+/// 占用超过它就醒目地提示清理。
+const STORAGE_LIMIT: u64 = 300_000_000;
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
 /// 按时间清理的档位：删除「最近一次使用早于 N 之前」的记录。
@@ -125,6 +128,8 @@ fn clean_menu(app: &AppHandle, records: Records) -> tauri::Result<Submenu<Wry>> 
 
 pub struct AppMenu {
     panel_menu: Menu<Wry>,
+    /// 点面板上的占用提示时弹出，只有清理选项
+    clean_menu: Menu<Wry>,
     periods: Vec<(Period, CheckMenuItem<Wry>)>,
     /// 目标语言，None 为自动
     targets: Vec<(Option<Lang>, CheckMenuItem<Wry>)>,
@@ -279,6 +284,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         &separator()?,
     ])?;
     append_settings(&panel_menu)?;
+    let clean_menu = Menu::with_items(app, &[&clean_clipboard, &clean_translations])?;
 
     let tray = TrayIconBuilder::with_id(TRAY_ID)
         .icon(Image::from_bytes(include_bytes!("../../icons/tray.png"))?)
@@ -296,6 +302,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
 
     app.manage(AppMenu {
         panel_menu,
+        clean_menu,
         periods,
         targets,
         translator: translator_item,
@@ -311,14 +318,26 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// 面板上能弹出的菜单。
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PanelMenu {
+    Settings,
+    Clean,
+}
+
 /// 在面板上弹出菜单，坐标是相对面板左上角的逻辑坐标。
-pub fn popup_on_panel(app: &AppHandle, x: f64, y: f64) -> anyhow::Result<()> {
+pub fn popup_on_panel(app: &AppHandle, which: PanelMenu, x: f64, y: f64) -> anyhow::Result<()> {
     let window = app
         .get_webview_window(panel::LABEL)
         .ok_or_else(|| anyhow::anyhow!("main window not found"))?;
     sync_autostart(app);
     let menu = app.state::<AppMenu>();
-    window.popup_menu_at(&menu.panel_menu, LogicalPosition::new(x, y))?;
+    let menu = match which {
+        PanelMenu::Settings => &menu.panel_menu,
+        PanelMenu::Clean => &menu.clean_menu,
+    };
+    window.popup_menu_at(menu, LogicalPosition::new(x, y))?;
     Ok(())
 }
 
@@ -330,13 +349,23 @@ pub fn refresh_usage(app: &AppHandle) {
     };
     match app.state::<Db>().usage() {
         Ok(usage) => {
-            let text = format!(
-                "已占用 {} · 剪贴板 {} 条 · 翻译 {} 条",
-                format_bytes(usage.bytes),
-                format_count(usage.items),
-                format_count(usage.translations)
-            );
-            if let Err(err) = menu.usage.set_text(text) {
+            let warning = storage_warning(usage.bytes);
+            // 平时只是一行灰字；超限时变成可点的，点了打开面板去清理
+            let enabled = warning.is_some();
+            let text = match warning {
+                Some(size) => format!("⚠️ 已占用 {size}，建议清理"),
+                None => format!(
+                    "已占用 {} · 剪贴板 {} 条 · 翻译 {} 条",
+                    format_bytes(usage.bytes),
+                    format_count(usage.items),
+                    format_count(usage.translations)
+                ),
+            };
+            let result = menu
+                .usage
+                .set_text(text)
+                .and_then(|()| menu.usage.set_enabled(enabled));
+            if let Err(err) = result {
                 log::warn!("update usage menu item failed: {err}");
             }
         }
@@ -421,7 +450,7 @@ fn open_panel(app: &AppHandle, tab: Records) {
 fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
     let id = event.id().as_ref();
     match id {
-        "open" => open_panel(app, Records::Clipboard),
+        "open" | "usage" => open_panel(app, Records::Clipboard),
         "open:translations" => open_panel(app, Records::Translation),
         "capture:translate" => capture::start(app, Mode::Translate),
         "capture:text" => capture::start(app, Mode::Text),
@@ -613,6 +642,11 @@ fn clean(app: &AppHandle, records: Records, age: Age) {
     });
 }
 
+/// 占用超过上限时返回占用大小的文字，否则为 None。
+pub fn storage_warning(bytes: u64) -> Option<String> {
+    (bytes > STORAGE_LIMIT).then(|| format_bytes(bytes))
+}
+
 /// 与访达一致按 1000 进位。
 fn format_bytes(bytes: u64) -> String {
     if bytes < 1000 {
@@ -656,6 +690,12 @@ mod tests {
         assert_eq!(records, Records::Translation);
         assert_eq!(age.id(), "week");
         assert!(parse_clean_id("clean:week").is_none());
+    }
+
+    #[test]
+    fn warns_only_above_the_limit() {
+        assert_eq!(storage_warning(STORAGE_LIMIT), None);
+        assert_eq!(storage_warning(320_000_000).as_deref(), Some("320 MB"));
     }
 
     #[test]

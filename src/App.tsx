@@ -361,9 +361,12 @@ export default function App() {
     }
   };
 
-  const openMenu = (event: MouseEvent<HTMLButtonElement>) => {
+  const openMenu = (
+    event: MouseEvent<HTMLButtonElement>,
+    menu: "settings" | "clean",
+  ) => {
     const rect = event.currentTarget.getBoundingClientRect();
-    void showMenu(rect.left, rect.bottom + 4);
+    void showMenu(menu, rect.left, rect.bottom + 4);
   };
 
   // 点卡片、按钮时不让搜索框失焦，否则接着打字就没地方去了
@@ -548,11 +551,22 @@ export default function App() {
             <kbd>tab</kbd> 切换
             <kbd>esc</kbd> {query ? "清空搜索" : "关闭"}
           </div>
+          {overview?.storageWarning ? (
+            <button
+              type="button"
+              className="storage-warning"
+              title="占用空间较大，点击选择要清理的记录"
+              onClick={(event) => openMenu(event, "clean")}
+            >
+              <WarningIcon />
+              已占用 {overview.storageWarning}，清理
+            </button>
+          ) : null}
           <button
             type="button"
             className="menu-button"
             title="显示范围、存储空间、清理记录等"
-            onClick={openMenu}
+            onClick={(event) => openMenu(event, "settings")}
           >
             {/* 搜索时不受显示范围限制，不显示它免得误会 */}
             {overview && !list.search ? PERIOD_LABEL[overview.period] : null}
@@ -665,6 +679,23 @@ function SearchIcon() {
     >
       <circle cx="11" cy="11" r="6.5" />
       <path d="m16 16 4.5 4.5" />
+    </svg>
+  );
+}
+
+function WarningIcon() {
+  return (
+    <svg
+      className="icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d="M12 3.5 2.5 20h19L12 3.5ZM12 10v4.5M12 17.2v.1" />
     </svg>
   );
 }

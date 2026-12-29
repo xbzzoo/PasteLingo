@@ -36,6 +36,8 @@ npm install && npm run install:app
 
 ## 数据
 
+占用超过 300 MB 时，面板和菜单里会提示清理。
+
 历史保存在本机 `~/Library/Application Support/com.pastelingo.app/`，文字识别也在本机完成。
 只有主动翻译时，那段文字才会发给所选的翻译服务：微软翻译（默认，非官方接口）或智谱 GLM（需要自己的 API Key，存在系统钥匙串里）。
 
