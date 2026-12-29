@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use reqwest::{Client, StatusCode};
 use serde::Deserialize;
 
-use super::{Error, Translator};
+use super::{Error, Options, Translator};
 use crate::core::language::Lang;
 
 const ENDPOINT: &str = "https://edge.microsoft.com/translate/translatetext";
@@ -83,7 +83,7 @@ impl Translator for Microsoft {
     }
 
     /// 每行作为一条发送，换行和空行就能原样保留。
-    async fn translate(&self, text: &str, target: Lang) -> Result<String, Error> {
+    async fn translate(&self, text: &str, target: Lang, _: &Options) -> Result<String, Error> {
         let lines: Vec<&str> = text.lines().collect();
         let mut out = Vec::with_capacity(lines.len());
         for chunk in lines.chunks(MAX_LINES) {
@@ -95,15 +95,17 @@ impl Translator for Microsoft {
 
 #[cfg(test)]
 mod tests {
-    use super::super::testing::serve_once;
+    use super::super::testing::serve;
     use super::*;
 
     fn against(status: &str, body: &str, text: &str) -> Result<String, Error> {
-        let (endpoint, server) = serve_once(status, body);
+        let (endpoint, server) = serve(&[(status, body)]);
         let http = Client::builder().no_proxy().build().unwrap();
-        let result = tauri::async_runtime::block_on(
-            Microsoft { http, endpoint }.translate(text, Lang::ZhHans),
-        );
+        let result = tauri::async_runtime::block_on(Microsoft { http, endpoint }.translate(
+            text,
+            Lang::ZhHans,
+            &Options::default(),
+        ));
         server.join().unwrap();
         result
     }
@@ -139,8 +141,9 @@ mod tests {
     #[ignore = "needs network"]
     fn live_translates_both_directions() {
         let engine = Microsoft::new(crate::translate::http_client().unwrap());
-        let run =
-            |text: &str, to| tauri::async_runtime::block_on(engine.translate(text, to)).unwrap();
+        let run = |text: &str, to| {
+            tauri::async_runtime::block_on(engine.translate(text, to, &Options::default())).unwrap()
+        };
         assert_eq!(run("hello\n\nworld", Lang::ZhHans), "你好\n\n世界");
         assert!(run("今天天气很好", Lang::En).contains("weather"));
         for lang in Lang::ALL {

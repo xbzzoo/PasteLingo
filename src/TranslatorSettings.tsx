@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   closeWindow,
   deleteTranslatorKey,
@@ -14,9 +14,10 @@ export function TranslatorSettings() {
   const [info, setInfo] = useState<TranslatorInfo | null>(null);
   const [selected, setSelected] = useState("");
   const [key, setKey] = useState("");
+  /** 没改过时为 null，显示已存的 */
+  const [model, setModel] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     getTranslators()
@@ -35,7 +36,11 @@ export function TranslatorSettings() {
     setSaving(true);
     setError("");
     try {
-      await saveTranslator(engine.id, key.trim());
+      await saveTranslator(
+        engine.id,
+        key.trim(),
+        (model ?? engine.model ?? "").trim(),
+      );
       await closeWindow();
     } catch (err) {
       setError(String(err));
@@ -56,9 +61,10 @@ export function TranslatorSettings() {
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.isComposing || event.keyCode === 229) return;
-      const input = inputRef.current;
-      if (input && handleEditingKey(event, input)) event.preventDefault();
-      else if (event.key === "Escape") void closeWindow();
+      const input = document.activeElement;
+      if (input instanceof HTMLInputElement && handleEditingKey(event, input)) {
+        event.preventDefault();
+      } else if (event.key === "Escape") void closeWindow();
       else if (event.key === "Enter") {
         event.preventDefault();
         void save();
@@ -70,7 +76,7 @@ export function TranslatorSettings() {
 
   let hint = "要翻译的文字会发给所选的服务";
   if (error) hint = error;
-  else if (saving) hint = engine?.needsKey ? "正在验证 API Key" : "正在保存";
+  else if (saving) hint = "正在保存";
 
   return (
     <div className="settings">
@@ -83,6 +89,7 @@ export function TranslatorSettings() {
             onClick={() => {
               setSelected(id);
               setKey("");
+              setModel(null);
               setError("");
             }}
           >
@@ -92,30 +99,50 @@ export function TranslatorSettings() {
         ))}
       </div>
       {engine?.needsKey ? (
-        <div className="engine-key">
-          <input
-            ref={inputRef}
-            type="password"
-            value={key}
-            autoFocus
-            autoComplete="off"
-            placeholder={
-              engine.hasKey ? "已保存，填写新的可替换" : "粘贴 API Key"
-            }
-            onChange={(event) => {
-              setKey(event.target.value);
-              setError("");
-            }}
-          />
-          <button
-            type="button"
-            className="btn-link"
-            onClick={() =>
-              void (engine.hasKey ? forgetKey() : openKeyPage(engine.id))
-            }
-          >
-            {engine.hasKey ? "删除 Key" : "去申请"}
-          </button>
+        <div className="engine-fields">
+          <label className="engine-field">
+            <span>API Key</span>
+            <input
+              type="password"
+              value={key}
+              autoFocus
+              autoComplete="off"
+              placeholder={engine.hasKey ? "已保存，填写新的可替换" : "粘贴到这里"}
+              onChange={(event) => {
+                setKey(event.target.value);
+                setError("");
+              }}
+            />
+            <button
+              type="button"
+              className="btn-link"
+              onClick={() =>
+                void (engine.hasKey ? forgetKey() : openKeyPage(engine.id))
+              }
+            >
+              {engine.hasKey ? "删除 Key" : "去申请"}
+            </button>
+          </label>
+          {engine.model !== null ? (
+            <>
+              <label className="engine-field">
+                <span>模型</span>
+                <input
+                  value={model ?? engine.model}
+                  spellCheck={false}
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="off"
+                  placeholder={engine.defaultModel ?? ""}
+                  onChange={(event) => {
+                    setModel(event.target.value);
+                    setError("");
+                  }}
+                />
+              </label>
+              <small className="engine-note">{engine.modelHint}</small>
+            </>
+          ) : null}
         </div>
       ) : null}
       <p className={`settings-hint${error ? " error" : ""}`}>{hint}</p>

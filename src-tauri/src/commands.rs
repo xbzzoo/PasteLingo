@@ -16,7 +16,7 @@ use crate::core::language::{self, Lang};
 use crate::db::{now_ms, Cursor, Db, Filter, ItemView, Search, TranslationView};
 use crate::platform::{Os, Platform};
 use crate::session::{self, Session, Snapshot};
-use crate::translate::{Engines, Error, Translator};
+use crate::translate::{Engines, Error, Options, Translator};
 use crate::ui::{menu, panel, popup, shortcut, translator};
 
 type CmdResult<T> = Result<T, String>;
@@ -312,6 +312,10 @@ pub struct EngineInfo {
     needs_key: bool,
     /// 已存过 Key。Key 本身不给前端
     has_key: bool,
+    /// 当前模型名，不能换模型的引擎为 null
+    model: Option<String>,
+    default_model: Option<&'static str>,
+    model_hint: &'static str,
 }
 
 #[derive(Serialize)]
@@ -337,13 +341,17 @@ pub fn open_translator_settings(app: AppHandle) -> CmdResult<()> {
 pub async fn get_translators(app: AppHandle) -> CmdResult<TranslatorInfo> {
     let engines = app.state::<Engines>();
     let info = |engine: &dyn Translator| -> anyhow::Result<EngineInfo> {
-        let needs_key = engine.key_url().is_some();
+        let options = session::engine_options(&app, engine)?;
+        let default_model = engine.default_model();
         Ok(EngineInfo {
             id: engine.id(),
             name: engine.name(),
             description: engine.description(),
-            needs_key,
-            has_key: needs_key && Os::secret(engine.id())?.is_some(),
+            needs_key: engine.key_url().is_some(),
+            has_key: options.key.is_some(),
+            model: default_model.map(|name| options.model.unwrap_or_else(|| name.to_owned())),
+            default_model,
+            model_hint: engine.model_hint(),
         })
     };
     Ok(TranslatorInfo {
@@ -356,25 +364,46 @@ pub async fn get_translators(app: AppHandle) -> CmdResult<TranslatorInfo> {
     })
 }
 
-/// 选用一个引擎。`key` 为空表示沿用已存的；填了新的先验证，能用才保存。
+/// 选用一个引擎。`key` 为空表示沿用已存的，`model` 为空表示用默认的。
+/// Key 或模型有变化时先验证，能用才保存。
 #[tauri::command]
-pub async fn save_translator(app: AppHandle, id: String, key: String) -> Result<(), String> {
+pub async fn save_translator(
+    app: AppHandle,
+    id: String,
+    key: String,
+    model: String,
+) -> Result<(), String> {
     let engines = app.state::<Engines>();
     let engine = engines.pick(&id);
-    if engine.key_url().is_some() {
-        if !key.is_empty() {
-            match engine.verify(&key).await {
-                // 服务忙不代表 Key 有问题
-                Ok(()) | Err(Error::RateLimited) => {}
-                Err(err) => return Err(err.to_string()),
-            }
-            Os::set_secret(engine.id(), Some(&key)).map_err(to_msg)?;
-        } else if Os::secret(engine.id()).map_err(to_msg)?.is_none() {
-            return Err(Error::MissingKey.to_string());
+    let saved = session::engine_options(&app, engine).map_err(to_msg)?;
+    let new_key = Some(key).filter(|key| !key.is_empty() && engine.key_url().is_some());
+    let options = Options {
+        key: new_key.clone().or(saved.key.clone()),
+        model: Some(model)
+            .filter(|model| !model.is_empty() && Some(model.as_str()) != engine.default_model())
+            .filter(|_| engine.default_model().is_some()),
+    };
+    if engine.key_url().is_some() && options.key.is_none() {
+        return Err(Error::MissingKey.to_string());
+    }
+    if new_key.is_some() || options.model != saved.model {
+        match engine.verify(&options).await {
+            // 服务忙不代表填的有问题
+            Ok(()) | Err(Error::RateLimited) => {}
+            Err(err) => return Err(err.to_string()),
         }
     }
+    if let Some(key) = &new_key {
+        Os::set_secret(engine.id(), Some(key)).map_err(to_msg)?;
+    }
     let id = engine.id().to_owned();
-    app.state::<Settings>().update(|c| c.translator = id);
+    app.state::<Settings>().update(|c| {
+        match options.model {
+            Some(model) => c.models.insert(id.clone(), model),
+            None => c.models.remove(&id),
+        };
+        c.translator = id;
+    });
     menu::refresh_translator(&app);
     Ok(())
 }

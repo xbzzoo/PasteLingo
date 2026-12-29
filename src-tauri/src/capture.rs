@@ -93,7 +93,7 @@ async fn recognize(app: &AppHandle, image: PathBuf, mode: Mode) -> anyhow::Resul
     match mode {
         Mode::Translate => {
             session::set_original(app, task, &text, Phase::Translating);
-            session::translate(app, task, &text, Reuse::SameEngine).await;
+            session::translate(app, task, &text, Reuse::SameSource).await;
         }
         Mode::Text => {
             clipboard::copy_new_text(app, &text)?;

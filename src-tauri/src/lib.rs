@@ -23,14 +23,6 @@ use platform::{Os, Platform};
 use tauri::Manager;
 use ui::{menu, panel, shortcut};
 
-/// 引擎的 API Key，在系统密钥库里以引擎 id 命名。
-fn api_key(engine: &str) -> Option<String> {
-    Os::secret(engine).unwrap_or_else(|err| {
-        log::error!("read api key of {engine} failed: {err:#}");
-        None
-    })
-}
-
 pub fn run() {
     let builder = tauri::Builder::default()
         .plugin(
@@ -79,7 +71,7 @@ pub fn run() {
             let handle = app.handle();
             app.manage(config::Settings::load(&handle.path().app_config_dir()?)?);
             app.manage(db::Db::open(&handle.path().app_data_dir()?)?);
-            app.manage(translate::Engines::new(api_key)?);
+            app.manage(translate::Engines::new()?);
             app.manage(session::Session::default());
 
             panel::setup(handle)?;

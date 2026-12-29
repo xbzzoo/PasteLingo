@@ -11,7 +11,8 @@ use crate::clipboard::UPDATED_EVENT;
 use crate::config::Settings;
 use crate::core::language::{self, Lang};
 use crate::db::Db;
-use crate::translate::{self, Engines, Error};
+use crate::platform::{Os, Platform};
+use crate::translate::{self, Engines, Error, Options, Translator};
 use crate::ui::{menu, popup};
 
 const CHANGED_EVENT: &str = "session://changed";
@@ -58,8 +59,8 @@ pub struct Snapshot {
 pub enum Reuse {
     /// 打开翻译记录：存的是什么就显示什么
     Any,
-    /// 平时翻译：换了翻译服务就重新翻
-    SameEngine,
+    /// 平时翻译：换了翻译服务或模型就重新翻
+    SameSource,
     /// 用户要求重试
     Never,
 }
@@ -68,7 +69,7 @@ impl Reuse {
     fn allows(self, saved_by: &str, current: &str) -> bool {
         match self {
             Reuse::Any => true,
-            Reuse::SameEngine => saved_by == current,
+            Reuse::SameSource => saved_by == current,
             Reuse::Never => false,
         }
     }
@@ -191,7 +192,7 @@ pub async fn open_text(app: &AppHandle, text: &str) -> anyhow::Result<()> {
         ..fresh(app)
     };
     let task = open(app, snapshot)?;
-    translate(app, task, text, Reuse::SameEngine).await;
+    translate(app, task, text, Reuse::SameSource).await;
     Ok(())
 }
 
@@ -222,7 +223,7 @@ pub async fn change_target(app: &AppHandle, target: Option<Lang>) {
         return;
     };
     publish(app, &session.snapshot());
-    translate(app, task, &text, Reuse::SameEngine).await;
+    translate(app, task, &text, Reuse::SameSource).await;
 }
 
 /// 翻译输入框里的文字。小窗已经开着，只换内容。
@@ -240,7 +241,7 @@ pub async fn submit_input(app: &AppHandle, text: &str) {
         ..Snapshot::default()
     });
     publish(app, &session.snapshot());
-    translate(app, task, text, Reuse::SameEngine).await;
+    translate(app, task, text, Reuse::SameSource).await;
 }
 
 /// 更新小窗内容，返回任务是否仍然有效。
@@ -267,6 +268,22 @@ pub fn fail(app: &AppHandle, task: u64, message: String) {
         s.phase = Phase::Failed;
         s.error = message;
     });
+}
+
+/// 用户给引擎填的设置：Key 在系统密钥库里以引擎 id 命名，模型名在配置里。
+pub fn engine_options(app: &AppHandle, engine: &dyn Translator) -> anyhow::Result<Options> {
+    Ok(Options {
+        key: match engine.key_url() {
+            Some(_) => Os::secret(engine.id())?,
+            None => None,
+        },
+        model: app
+            .state::<Settings>()
+            .get()
+            .models
+            .get(engine.id())
+            .cloned(),
+    })
 }
 
 /// 翻译并显示，同时存进翻译记录。`reuse` 决定能不能用以前的译文。
@@ -298,7 +315,12 @@ pub async fn translate(app: &AppHandle, task: u64, text: &str, reuse: Reuse) {
     let (record_id, saved) = recorded.map_or((None, None), |r| (Some(r.id), r.saved));
     let id = app.state::<Settings>().get().translator;
     let engine = engines.pick(&id);
-    if let Some((by, translated)) = saved.filter(|(by, _)| reuse.allows(by, engine.id())) {
+    let options = engine_options(app, engine).unwrap_or_else(|err| {
+        log::error!("read settings of {id} failed: {err:#}");
+        Options::default()
+    });
+    let source = engine.source(&options);
+    if let Some((by, translated)) = saved.filter(|(by, _)| reuse.allows(by, &source)) {
         return done(&by, translated);
     }
 
@@ -310,11 +332,11 @@ pub async fn translate(app: &AppHandle, task: u64, text: &str, reuse: Reuse) {
         s.translated.clear();
     });
 
-    match engines.translate(&id, text, target).await {
+    match engines.translate(&id, text, target, &options).await {
         Ok(translated) => {
             // 小窗已经关掉也照存：请求已经发出去了，下次不必再翻一遍
             if let Some(record_id) = record_id {
-                match db.finish_translation(&record_id, engine.id(), &translated) {
+                match db.finish_translation(&record_id, &source, &translated) {
                     Ok(()) => notify(app),
                     Err(err) => log::error!("save translation failed: {err:#}"),
                 }
@@ -377,8 +399,8 @@ mod tests {
 
     #[test]
     fn switching_engine_retranslates_but_records_open_as_saved() {
-        assert!(Reuse::SameEngine.allows("glm", "glm"));
-        assert!(!Reuse::SameEngine.allows("microsoft", "glm"));
+        assert!(Reuse::SameSource.allows("glm", "glm"));
+        assert!(!Reuse::SameSource.allows("microsoft", "glm"));
         assert!(Reuse::Any.allows("microsoft", "glm"));
         assert!(!Reuse::Never.allows("glm", "glm"));
     }

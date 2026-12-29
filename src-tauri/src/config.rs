@@ -1,11 +1,12 @@
 //! 用户配置：`<app_config_dir>/config.json`，首次启动写入默认值。
 //!
 //! - `maxItems`：手改文件，重启生效
-//! - `translator`：在「翻译服务」窗口里选；API Key 不在这里，存在系统密钥库
+//! - `translator` / `models`：在「翻译服务」窗口里选；API Key 不在这里，存在系统密钥库
 //! - `shortcuts`：在「修改快捷键」窗口里改
 //! - `target`：在菜单或翻译小窗里选
 //! - `period` / `showTrayIcon` / `pasteSound`：在菜单里切换，立即生效并写回文件
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
@@ -119,6 +120,8 @@ pub struct Config {
     pub shortcuts: Shortcuts,
     /// 翻译引擎 id，见 `translate` 模块。
     pub translator: String,
+    /// 引擎 id → 用户指定的模型名，没有就用引擎默认的。
+    pub models: BTreeMap<String, String>,
     /// 翻译成哪种语言，null 为自动（中英互译）。
     pub target: Option<Lang>,
     /// 最多保留多少条历史，超出按最近使用时间淘汰。
@@ -136,6 +139,7 @@ impl Default for Config {
         Self {
             shortcuts: Shortcuts::default(),
             translator: "microsoft".to_owned(),
+            models: BTreeMap::new(),
             target: None,
             max_items: 10_000,
             period: Period::Day,

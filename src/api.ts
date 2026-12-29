@@ -177,15 +177,22 @@ export interface TranslatorInfo {
     description: string;
     needsKey: boolean;
     hasKey: boolean;
+    /** 当前模型名，不能换模型时为 null */
+    model: string | null;
+    defaultModel: string | null;
+    modelHint: string;
   }[];
 }
 
 export const openTranslatorSettings = () =>
   invoke<void>("open_translator_settings");
 export const getTranslators = () => invoke<TranslatorInfo>("get_translators");
-/** key 为空表示沿用已存的。会先验证新 Key，不能用时 reject，错误信息可直接展示 */
-export const saveTranslator = (id: string, key: string) =>
-  invoke<void>("save_translator", { id, key });
+/**
+ * key 为空表示沿用已存的，model 为空表示用默认的。
+ * 有变化会先验证，不能用时 reject，错误信息可直接展示
+ */
+export const saveTranslator = (id: string, key: string, model: string) =>
+  invoke<void>("save_translator", { id, key, model });
 export const deleteTranslatorKey = (id: string) =>
   invoke<void>("delete_translator_key", { id });
 export const openKeyPage = (id: string) =>

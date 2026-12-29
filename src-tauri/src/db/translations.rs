@@ -14,7 +14,7 @@ CREATE TABLE translations (
     hash       TEXT    NOT NULL,            -- 原文的哈希，与 target 一起去重
     target     TEXT    NOT NULL,            -- 目标语言，见 core::language::Lang
     original   TEXT    NOT NULL,
-    engine     TEXT,                        -- 翻译引擎 id；还没翻成时与 translated 同为 NULL
+    engine     TEXT,                        -- 出自哪个引擎和模型；还没翻成时与 translated 同为 NULL
     translated TEXT,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,            -- 最近一次翻译或粘贴，列表按它倒序
@@ -64,7 +64,7 @@ pub struct StoredTranslation {
 /// 开始翻译时登记的结果。
 pub struct Recorded {
     pub id: String,
-    /// 以前翻过：`(引擎 id, 译文)`。
+    /// 以前翻过：`(出处, 译文)`。
     pub saved: Option<(String, String)>,
 }
 

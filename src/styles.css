@@ -656,13 +656,32 @@ html[data-view="translator"] body {
   font-size: 12px;
 }
 
-.engine-key {
+.engine-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.engine-field {
   display: flex;
   align-items: center;
   gap: 12px;
 }
 
-.engine-key input {
+.engine-field span {
+  flex: none;
+  width: 48px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.engine-note {
+  margin-left: 60px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.engine-field input {
   flex: 1;
   min-width: 0;
   height: 32px;
@@ -677,7 +696,7 @@ html[data-view="translator"] body {
   -webkit-user-select: text;
 }
 
-.engine-key input:focus {
+.engine-field input:focus {
   border-color: var(--accent);
 }
 

@@ -1,4 +1,4 @@
-//! 「翻译服务」窗口：选用哪个引擎，填写它的 API Key。
+//! 「翻译服务」窗口：选用哪个引擎，填写它的 API Key 和模型。
 
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
@@ -15,7 +15,7 @@ pub fn open_window(app: &AppHandle) -> anyhow::Result<()> {
     }
     let window = WebviewWindowBuilder::new(app, WINDOW_LABEL, WebviewUrl::App("index.html".into()))
         .title("翻译服务")
-        .inner_size(440.0, 330.0)
+        .inner_size(440.0, 390.0)
         .resizable(false)
         .minimizable(false)
         .maximizable(false)

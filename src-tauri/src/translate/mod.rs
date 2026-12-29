@@ -10,8 +10,13 @@ use async_trait::async_trait;
 
 use crate::core::language::Lang;
 
-/// 按引擎 id 取用户的 API Key。存取由平台层负责，这一层不关心存在哪。
-pub type KeySource = fn(&str) -> Option<String>;
+/// 用户给某个引擎填的设置。存取由上层负责，这一层不关心存在哪。
+#[derive(Debug, Clone, Default)]
+pub struct Options {
+    pub key: Option<String>,
+    /// 只有能选模型的引擎用得到，见 [`Translator::default_model`]
+    pub model: Option<String>,
+}
 
 /// 单次翻译的长度上限（字符）。小窗里也读不了更长的，还能避免误把整份日志发出去。
 const MAX_CHARS: usize = 20_000;
@@ -32,12 +37,29 @@ pub trait Translator: Send + Sync {
     fn key_url(&self) -> Option<&'static str> {
         None
     }
-    /// 试一下 Key 能不能用。
-    async fn verify(&self, _key: &str) -> Result<(), Error> {
+    /// 能换模型的引擎返回默认的模型名。
+    fn default_model(&self) -> Option<&'static str> {
+        None
+    }
+    /// 填写模型名时的提示。
+    fn model_hint(&self) -> &'static str {
+        ""
+    }
+    /// 试一下填的设置能不能用。
+    async fn verify(&self, _options: &Options) -> Result<(), Error> {
         Ok(())
     }
     /// 原文语言由引擎自己识别；换行要原样保留。
-    async fn translate(&self, text: &str, target: Lang) -> Result<String, Error>;
+    async fn translate(&self, text: &str, target: Lang, options: &Options)
+        -> Result<String, Error>;
+
+    /// 译文出自哪里，跟译文一起存：`引擎` 或 `引擎:模型`。换了引擎或模型，旧译文就不再复用。
+    fn source(&self, options: &Options) -> String {
+        match options.model.as_deref().or(self.default_model()) {
+            Some(model) => format!("{}:{model}", self.id()),
+            None => self.id().to_owned(),
+        }
+    }
 }
 
 /// 各引擎的错误统一成这几类，界面文案只写一份。
@@ -86,11 +108,11 @@ fn http_client() -> reqwest::Result<reqwest::Client> {
 pub struct Engines(Vec<Box<dyn Translator>>);
 
 impl Engines {
-    pub fn new(keys: KeySource) -> anyhow::Result<Self> {
+    pub fn new() -> anyhow::Result<Self> {
         let http = http_client()?;
         Ok(Self(vec![
             Box::new(microsoft::Microsoft::new(http.clone())),
-            Box::new(glm::Glm::new(http, keys)),
+            Box::new(glm::Glm::new(http)),
         ]))
     }
 
@@ -98,17 +120,24 @@ impl Engines {
         self.0.iter().map(|engine| engine.as_ref())
     }
 
-    /// 按 id 找引擎，配置里写错或引擎已下线时用第一个。
+    /// 按 id（或 [`Translator::source`]）找引擎，配置里写错或引擎已下线时用第一个。
     pub fn pick(&self, id: &str) -> &dyn Translator {
+        let id = id.split(':').next().unwrap_or(id);
         let engine = self.0.iter().find(|e| e.id() == id).unwrap_or(&self.0[0]);
         engine.as_ref()
     }
 
-    pub async fn translate(&self, id: &str, text: &str, target: Lang) -> Result<String, Error> {
+    pub async fn translate(
+        &self,
+        id: &str,
+        text: &str,
+        target: Lang,
+        options: &Options,
+    ) -> Result<String, Error> {
         if !fits(text) {
             return Err(Error::TooLong);
         }
-        self.pick(id).translate(text, target).await
+        self.pick(id).translate(text, target, options).await
     }
 }
 
@@ -119,27 +148,35 @@ mod testing {
     use std::thread::JoinHandle;
     use std::time::Duration;
 
-    /// 只应答一次的本地假服务。返回地址；线程结束时给出收到的请求。
-    pub fn serve_once(status: &str, body: &str) -> (String, JoinHandle<String>) {
+    /// 按顺序应答的本地假服务。返回地址；线程结束时给出收到的各个请求。
+    pub fn serve(replies: &[(&str, &str)]) -> (String, JoinHandle<Vec<String>>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let endpoint = format!("http://{}/", listener.local_addr().unwrap());
-        let reply = format!(
-            "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-            body.len()
-        );
+        let replies: Vec<String> = replies
+            .iter()
+            .map(|(status, body)| {
+                format!(
+                    "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+            })
+            .collect();
         let server = std::thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            stream
-                .set_read_timeout(Some(Duration::from_millis(200)))
-                .unwrap();
-            // 请求头和正文可能分几次到，读到没有新数据为止
-            let mut request = Vec::new();
-            let mut buffer = [0; 4096];
-            while let Ok(n @ 1..) = stream.read(&mut buffer) {
-                request.extend_from_slice(&buffer[..n]);
-            }
-            stream.write_all(reply.as_bytes()).unwrap();
-            String::from_utf8_lossy(&request).into_owned()
+            let answer = |reply: String| {
+                let (mut stream, _) = listener.accept().unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_millis(200)))
+                    .unwrap();
+                // 请求头和正文可能分几次到，读到没有新数据为止
+                let mut request = Vec::new();
+                let mut buffer = [0; 4096];
+                while let Ok(n @ 1..) = stream.read(&mut buffer) {
+                    request.extend_from_slice(&buffer[..n]);
+                }
+                stream.write_all(reply.as_bytes()).unwrap();
+                String::from_utf8_lossy(&request).into_owned()
+            };
+            replies.into_iter().map(answer).collect()
         });
         (endpoint, server)
     }
@@ -162,19 +199,38 @@ mod tests {
         fn description(&self) -> &'static str {
             ""
         }
-        async fn translate(&self, text: &str, target: Lang) -> Result<String, Error> {
+        async fn translate(&self, text: &str, target: Lang, _: &Options) -> Result<String, Error> {
             Ok(format!("{}:{text}", target.id()))
         }
     }
 
     #[test]
     fn picks_by_id_and_falls_back_to_first() {
-        let mut engines = Engines::new(|_| None).unwrap();
+        let mut engines = Engines::new().unwrap();
         engines.0.push(Box::new(Echo));
         assert_eq!(engines.pick("echo").name(), "回声");
         assert_eq!(engines.pick("gone").id(), "microsoft");
-        let run =
-            |text: &str| tauri::async_runtime::block_on(engines.translate("echo", text, Lang::En));
+        let run = |text: &str| {
+            tauri::async_runtime::block_on(engines.translate(
+                "echo",
+                text,
+                Lang::En,
+                &Options::default(),
+            ))
+        };
+        let glm = engines.pick("glm");
+        let source = glm.source(&Options {
+            model: Some("glm-5".to_owned()),
+            ..Options::default()
+        });
+        assert_eq!(source, "glm:glm-5");
+        assert_eq!(engines.pick(&source).id(), "glm");
+        assert_eq!(glm.source(&Options::default()), "glm:glm-4.7-flash");
+        assert_eq!(
+            engines.pick("microsoft").source(&Options::default()),
+            "microsoft"
+        );
+
         assert_eq!(run("a").unwrap(), "en:a");
         assert!(matches!(
             run(&"字".repeat(MAX_CHARS + 1)),
