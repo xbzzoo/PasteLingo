@@ -1,0 +1,46 @@
+[package]
+name = "paste-lingo"
+version = "0.2.1"
+description = "剪贴板历史 + 截图取字 + 翻译"
+edition = "2021"
+license = "MIT"
+
+[lib]
+name = "paste_lingo_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+# 各系统通用
+[dependencies]
+tauri = { version = "2", features = ["macos-private-api", "protocol-asset", "tray-icon", "image-png"] }
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-log = "2"
+log = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"
+async-trait = "0.1"
+tokio = { version = "1", features = ["time"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "native-tls", "system-proxy"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
+clipboard-rs = "0.3"
+blake3 = "1"
+regex = "1"
+uuid = { version = "1", features = ["v4"] }
+
+# 只有 src/platform/macos 能用
+[target.'cfg(target_os = "macos")'.dependencies]
+tauri-nspanel = { git = "https://github.com/ahkohd/tauri-nspanel", branch = "v2.1" }
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSString", "NSArray", "NSDictionary", "NSError", "NSURL"] }
+objc2-app-kit = { version = "0.3", features = ["NSPasteboard", "NSSound", "NSAlert", "NSButton", "NSApplication"] }
+objc2-service-management = { version = "0.3", features = ["SMAppService"] }
+objc2-vision = { version = "0.3", features = ["VNRequest", "VNRequestHandler", "VNRecognizeTextRequest", "VNObservation", "VNTypes", "objc2-core-foundation"] }
+core-graphics = "0.25"
+core-foundation = "0.10"
+
+[dev-dependencies]
+# 测试里生成 PNG；clipboard-rs 已经依赖它，不会多下载
+image = { version = "0.25", default-features = false, features = ["png"] }
