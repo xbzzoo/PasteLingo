@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { HelpMark } from "./HelpMark";
 
 interface MultiSelectProps {
   label: string;
@@ -6,12 +7,14 @@ interface MultiSelectProps {
   empty: string;
   options: { id: string; name: string; description: string }[];
   selected: string[];
+  /** 现在用不了的，旁边显示叹号 */
+  broken: string[];
   onToggle: (id: string) => void;
 }
 
 /** 可多选的下拉框。系统自带的 select 多选时不能收起来 */
 export function MultiSelect(props: MultiSelectProps) {
-  const { label, empty, options, selected, onToggle } = props;
+  const { label, empty, options, selected, broken, onToggle } = props;
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -36,16 +39,15 @@ export function MultiSelect(props: MultiSelectProps) {
     };
   }, [open]);
 
-  const names = options
-    .filter(({ id }) => selected.includes(id))
-    .map(({ name }) => name);
+  const chosen = options.filter(({ id }) => selected.includes(id));
+  const names = chosen.map(({ name }) => name);
 
   return (
     <div ref={rootRef} className="multi">
       <span className="multi-label">{label}</span>
       <button
         type="button"
-        className={`popup-target multi-value${names.length ? "" : " empty"}`}
+        className={`popup-target multi-value${names.length ? "" : " none"}`}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={label}
@@ -53,13 +55,18 @@ export function MultiSelect(props: MultiSelectProps) {
       >
         {names.join("、") || empty}
       </button>
+      {chosen
+        .filter(({ id }) => broken.includes(id))
+        .map(({ id, name }) => (
+          <HelpMark key={id} id={id} name={name} />
+        ))}
       {open ? (
         <div className="multi-menu" role="listbox" aria-multiselectable>
           {options.map(({ id, name, description }) => {
             const checked = selected.includes(id);
             return (
+              <div key={id} className="multi-row">
               <button
-                key={id}
                 type="button"
                 role="option"
                 aria-selected={checked}
@@ -70,6 +77,8 @@ export function MultiSelect(props: MultiSelectProps) {
                 <strong>{name}</strong>
                 <span>{description}</span>
               </button>
+              {broken.includes(id) ? <HelpMark id={id} name={name} /> : null}
+              </div>
             );
           })}
         </div>

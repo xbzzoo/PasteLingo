@@ -1,6 +1,6 @@
 [package]
 name = "paste-lingo"
-version = "0.2.1"
+version = "0.3.0"
 description = "剪贴板历史 + 截图取字 + 翻译"
 edition = "2021"
 license = "MIT"

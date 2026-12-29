@@ -24,6 +24,11 @@ if grep -aq "$HOME" "$BIN"; then
   exit 1
 fi
 [ "$(lipo -archs "$BIN" | wc -w)" -eq 2 ] || { echo "没有同时包含两种芯片" >&2; exit 1; }
+# SDK 太老时 build.rs 会跳过苹果翻译，发布的版本不能少
+for arch in arm64 x86_64; do
+  otool -arch "$arch" -L "$BIN" | grep -q 'Translation.framework.*weak' ||
+    { echo "$arch 缺少苹果翻译" >&2; exit 1; }
+done
 
 mkdir -p release
 rm -f "$ZIP"

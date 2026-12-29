@@ -461,6 +461,29 @@ pub async fn delete_translator_key(app: AppHandle, id: String) -> CmdResult<()> 
     Ok(())
 }
 
+/// 打开窗口时试一下服务还能不能用。只查有说明网页的，其他的服务出错时自己会说清楚。
+#[tauri::command]
+pub async fn check_translator(app: AppHandle, id: String) -> bool {
+    let engines = app.state::<Engines>();
+    let Some(engine) = engines.find(&id).filter(|e| e.help_url().is_some()) else {
+        return true;
+    };
+    engine
+        .verify(&Options::default())
+        .await
+        .inspect_err(|err| log::warn!("{id} is unavailable: {err}"))
+        .is_ok()
+}
+
+/// 打开说明服务为什么用不了的网页。
+#[tauri::command]
+pub async fn open_help_page(app: AppHandle, id: String) {
+    let engines = app.state::<Engines>();
+    if let Some(url) = engines.find(&id).and_then(|engine| engine.help_url()) {
+        Os::open_url(url);
+    }
+}
+
 /// 打开申请 Key 的网页。
 #[tauri::command]
 pub async fn open_key_page(app: AppHandle, id: String) {

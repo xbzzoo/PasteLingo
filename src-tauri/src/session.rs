@@ -62,6 +62,8 @@ pub struct Output {
     pub needs_key: bool,
     /// 失败原因是系统翻译的语言包没下载，界面上给出去设置的按钮
     pub needs_languages: bool,
+    /// 服务用不了，而且有网页说明原因，界面上给出叹号
+    pub has_help: bool,
 }
 
 impl Output {
@@ -74,6 +76,7 @@ impl Output {
             error: String::new(),
             needs_key: false,
             needs_languages: false,
+            has_help: false,
         }
     }
 
@@ -391,6 +394,7 @@ pub async fn translate(app: &AppHandle, task: u64, text: &str, reuse: Reuse) {
             error: String::new(),
             needs_key: false,
             needs_languages: false,
+            has_help: false,
         });
         let outputs = outputs.collect();
         update(app, task, |s| s.show(outputs));
@@ -488,7 +492,10 @@ async fn run(app: &AppHandle, task: u64, job: Job<'_>) {
         Err(_) => {}
     }
     update(app, task, |s| {
-        s.change_output(engine.id(), |output| output.finish(result))
+        s.change_output(engine.id(), |output| {
+            output.has_help = result.is_err() && engine.help_url().is_some();
+            output.finish(result);
+        })
     });
 }
 
@@ -561,6 +568,7 @@ mod tests {
             error: String::new(),
             needs_key: false,
             needs_languages: false,
+            has_help: false,
         }
     }
 

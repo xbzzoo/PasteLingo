@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import {
+  checkTranslator,
   closeWindow,
   deleteTranslatorKey,
   type Engine,
@@ -22,6 +23,7 @@ export function TranslatorSettings() {
   const [engines, setEngines] = useState<Engine[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  const [broken, setBroken] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -30,6 +32,11 @@ export function TranslatorSettings() {
       .then((loaded) => {
         setEngines(loaded);
         setSelected(loaded.filter((e) => e.selected).map(({ id }) => id));
+        for (const { id } of loaded) {
+          void checkTranslator(id).then((ok) => {
+            if (!ok) setBroken((ids) => [...ids, id]);
+          });
+        }
       })
       .catch((err) => setError(String(err)));
   }, []);
@@ -109,6 +116,7 @@ export function TranslatorSettings() {
       empty="不使用"
       options={engines.filter((engine) => engine.isLlm === isLlm)}
       selected={selected}
+      broken={broken}
       onToggle={toggle}
     />
   );

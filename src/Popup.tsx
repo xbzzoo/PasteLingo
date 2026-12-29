@@ -17,6 +17,7 @@ import {
   translateAgain,
   translateInput,
 } from "./api";
+import { HelpMark } from "./components/HelpMark";
 import { handleEditingKey } from "./editing";
 import { languages, primaryPressed } from "./environment";
 
@@ -159,7 +160,10 @@ function Content(props: {
   return (
     <>
       <header className="popup-head">
-        <span className="popup-title">{title(session)}</span>
+        <span className="popup-title">
+          {title(session)}
+          {only?.hasHelp ? <HelpMark id={only.id} name={only.name} /> : null}
+        </span>
         {phase === "failed" && !session.original ? null : (
           <select
             className="popup-target"
@@ -189,7 +193,12 @@ function Content(props: {
           {outputs.map((output) => (
             <section key={output.id} className="popup-output">
               <header className="popup-head">
-                <span className="popup-title">{output.name}</span>
+                <span className="popup-title">
+                  {output.name}
+                  {output.hasHelp ? (
+                    <HelpMark id={output.id} name={output.name} />
+                  ) : null}
+                </span>
                 {output.status === "done" ? (
                   <CopyButton output={output} primary={output === main} />
                 ) : null}

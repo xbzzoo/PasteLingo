@@ -162,6 +162,8 @@ export interface Output {
   error: string;
   needsKey: boolean;
   needsLanguages: boolean;
+  /** 服务用不了，有网页说明原因 */
+  hasHelp: boolean;
 }
 
 export const getSession = () => invoke<Session>("get_session");
@@ -218,6 +220,12 @@ export const saveTranslators = (
 ) => invoke<void>("save_translators", { choices });
 export const deleteTranslatorKey = (id: string) =>
   invoke<void>("delete_translator_key", { id });
+/** 服务现在能不能用 */
+export const checkTranslator = (id: string) =>
+  invoke<boolean>("check_translator", { id });
+/** 打开说明服务为什么用不了的网页 */
+export const openHelpPage = (id: string) =>
+  invoke<void>("open_help_page", { id });
 export const openKeyPage = (id: string) =>
   invoke<void>("open_key_page", { id });
 

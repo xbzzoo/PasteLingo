@@ -55,6 +55,8 @@ pub fn run() {
             commands::save_translators,
             commands::delete_translator_key,
             commands::open_key_page,
+            commands::check_translator,
+            commands::open_help_page,
             commands::read_clipboard_text,
             commands::copy_and_close,
             commands::copy_selection,

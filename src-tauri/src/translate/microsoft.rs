@@ -82,6 +82,14 @@ impl Translator for Microsoft {
         "免费，不用注册，速度快"
     }
 
+    fn help_url(&self) -> Option<&'static str> {
+        Some("https://xbzzoo.github.io/PasteLingo/#microsoft")
+    }
+
+    async fn verify(&self, _: &Options) -> Result<(), Error> {
+        self.request(&["hello"], Lang::ZhHans).await.map(drop)
+    }
+
     /// 每行作为一条发送，换行和空行就能原样保留。
     async fn translate(
         &self,

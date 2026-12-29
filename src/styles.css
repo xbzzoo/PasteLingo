@@ -676,7 +676,7 @@ html[data-view="translator"] body {
   white-space: nowrap;
 }
 
-.multi-value.empty {
+.multi-value.none {
   color: var(--text-secondary);
 }
 
@@ -691,6 +691,30 @@ html[data-view="translator"] body {
   border-radius: 10px;
   background: var(--card-bg);
   box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+}
+
+.multi-row {
+  display: flex;
+  align-items: center;
+}
+
+.multi-row .help-mark {
+  margin-right: 8px;
+}
+
+.help-mark {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-left: 8px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--danger);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
 }
 
 .multi-option {

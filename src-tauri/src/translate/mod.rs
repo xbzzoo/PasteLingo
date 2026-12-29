@@ -53,6 +53,10 @@ pub trait Translator: Send + Sync {
     fn key_url(&self) -> Option<&'static str> {
         None
     }
+    /// 服务可能自己失效的，返回一个说明原因和办法的网页，用不了时界面上给出入口。
+    fn help_url(&self) -> Option<&'static str> {
+        None
+    }
     /// 大模型翻译。设置界面据此分成两类。
     fn is_llm(&self) -> bool {
         false
@@ -68,7 +72,7 @@ pub trait Translator: Send + Sync {
     fn default_model(&self) -> Option<&'static str> {
         self.models().first().map(|model| model.id)
     }
-    /// 试一下填的设置能不能用。
+    /// 试一下服务和填的设置能不能用。
     async fn verify(&self, _options: &Options) -> Result<(), Error> {
         Ok(())
     }

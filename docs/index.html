@@ -134,6 +134,8 @@ h1 > span { display: block; width: fit-content; margin-inline: auto; }
 .service { display: flex; flex-direction: column; border-radius: 22px; box-shadow: 0 0 0 1px var(--line); }
 .service h3 { margin: 0; padding: 24px 30px 14px; color: var(--soft); font-size: 15px; font-weight: 500; }
 .service div { display: flex; flex: 1; flex-direction: column; justify-content: center; padding: 18px 30px; border-top: 1px solid var(--line); }
+.service div { scroll-margin-top: 140px; }
+.service div:target { background: rgb(21 97 231 / 7%); }
 .service b { font-size: 25px; font-weight: 600; letter-spacing: -.02em; }
 .service p { margin: 6px 0 0; color: var(--soft); font-size: 16px; }
 
@@ -354,7 +356,7 @@ h1 > span + span, .intro p { animation: rise .9s .1s var(--ease) backwards; }
       </div>
       <div class="service">
         <h3>翻译服务，可以同时选几个</h3>
-        <div><b>微软翻译</b><p>默认。免费，不用注册。走的是非官方接口，以后可能失效。</p></div>
+        <div id="microsoft"><b>微软翻译</b><p>默认。免费，不用注册。走的是非官方接口，可能突然用不了。App 里出现叹号时，先检查网络；网络正常就是接口失效了，换成苹果翻译或大模型。</p></div>
         <div><b>智谱 GLM</b><p>有免费模型。填自己的 API Key，请求时会带上它验证身份。</p></div>
         <div><b>DeepSeek</b><p>按量收费。同样填自己的 API Key。</p></div>
       </div>
@@ -376,7 +378,7 @@ h1 > span + span, .intro p { animation: rise .9s .1s var(--ease) backwards; }
           <svg viewBox="0 0 92 76"><path d="M4 14a8 8 0 0 1 8-8h20c3 0 5 1 7 3l5 5h36a8 8 0 0 1 8 8v42a8 8 0 0 1-8 8H12a8 8 0 0 1-8-8z" fill="#fff" fill-opacity=".34"/><path d="M4 26h84v38a8 8 0 0 1-8 8H12a8 8 0 0 1-8-8z" fill="#fff" fill-opacity=".92"/><path d="M46 36 34 60M46 36l12 24M31 53h30" stroke="#1463e6" stroke-width="4" stroke-linecap="round" fill="none"/></svg>
         </div>
         <a class="get" href="https://github.com/xbzzoo/PasteLingo/releases/latest/download/PasteLingo.zip">下载 PasteLingo.zip</a>
-        <small>版本 0.2.1，10 MB，Apple 芯片和 Intel 都能用</small>
+        <small>版本 0.3.0，10 MB，Apple 芯片和 Intel 都能用</small>
       </div>
       <div class="way">
         <h3>命令行安装</h3>
