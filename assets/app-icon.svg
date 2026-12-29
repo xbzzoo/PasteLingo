@@ -7,14 +7,17 @@
     <filter id="drop" x="-20%" y="-20%" width="140%" height="140%">
       <feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#000" flood-opacity="0.28"/>
     </filter>
-    <filter id="card" x="-30%" y="-30%" width="160%" height="160%">
-      <feDropShadow dx="0" dy="12" stdDeviation="20" flood-color="#062a66" flood-opacity="0.35"/>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="12" stdDeviation="18" flood-color="#062a66" flood-opacity="0.32"/>
     </filter>
   </defs>
   <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)" filter="url(#drop)"/>
-  <!-- 后一张：原文 A。前一张：译文「文」。叠在一起也表示一叠历史记录 -->
-  <rect x="212" y="212" width="390" height="390" rx="84" fill="#fff" fill-opacity="0.28"/>
-  <path d="M268 446 L325 292 L382 446 M291 396 H359" fill="none" stroke="#fff" stroke-width="38" stroke-linecap="round" stroke-linejoin="round"/>
-  <rect x="402" y="402" width="410" height="410" rx="88" fill="#fff" filter="url(#card)"/>
-  <path d="M607 478 V522 M494 540 H720 M668 540 C644 634 582 704 498 738 M546 540 C570 634 632 704 716 738" fill="none" stroke="#1558d6" stroke-width="42" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- 剪贴板：板子、夹子、几行内容 -->
+  <rect x="242" y="250" width="432" height="530" rx="68" fill="#fff" filter="url(#soft)"/>
+  <path d="M328 420 H588 M328 508 H500 M328 596 H430" stroke="#a9cdf5" stroke-width="38" stroke-linecap="round"/>
+  <rect x="348" y="196" width="220" height="116" rx="44" fill="#0d3b9e"/>
+  <circle cx="458" cy="240" r="17" fill="#fff"/>
+  <!-- 译文 -->
+  <rect x="468" y="488" width="348" height="348" rx="84" fill="#0d3b9e" stroke="#fff" stroke-width="26" filter="url(#soft)"/>
+  <path d="M642 556 V592 M548 610 H736 M694 610 C672 690 622 744 552 772 M590 610 C612 690 662 744 732 772" fill="none" stroke="#fff" stroke-width="37" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>
