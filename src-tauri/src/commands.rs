@@ -166,6 +166,18 @@ pub async fn translate_again(app: AppHandle) {
     session::translate_again(&app).await;
 }
 
+/// 翻译输入框里的文字。
+#[tauri::command]
+pub async fn translate_input(app: AppHandle, text: String) -> CmdResult<()> {
+    session::submit_input(&app, &text).await.map_err(to_msg)
+}
+
+/// 输入框里粘贴用。macOS 上没有「编辑」菜单，系统不会替我们处理粘贴键。
+#[tauri::command]
+pub fn read_clipboard_text() -> String {
+    clipboard::read_text()
+}
+
 /// 复制小窗里的文字并关闭小窗。
 #[tauri::command]
 pub fn copy_and_close(app: AppHandle, text: String) -> CmdResult<()> {
@@ -212,6 +224,7 @@ pub fn get_shortcuts(app: AppHandle) -> ShortcutInfo {
         labels: Shortcuts {
             panel: label(Action::Panel),
             capture_translate: label(Action::CaptureTranslate),
+            input_translate: label(Action::InputTranslate),
             capture_text: label(Action::CaptureText),
         },
         current: app.state::<Settings>().get().shortcuts,

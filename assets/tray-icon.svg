@@ -1,7 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44">
-  <!-- 菜单栏模板图标：只用黑色 + 透明度，系统会按深浅色自动反色 -->
-  <g transform="translate(-0.5 -1.5)" fill="none" stroke="#000" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M14 33 V11 H21 A7 7 0 0 1 21 25 H14" stroke-opacity="0.38" transform="translate(3.5 3.5)"/>
-    <path d="M14 33 V11 H21 A7 7 0 0 1 21 25 H14"/>
-  </g>
+  <!-- 托盘模板图标：只用黑色 + 透明度，系统会按深浅色自动反色。与 app-icon 同构：后一张卡片描边，前一张实心镂空「文」 -->
+  <mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="44" height="44">
+    <rect width="44" height="44" fill="#fff"/>
+    <path d="M27.5 18.5 V21 M20 23 H35 M31.5 23 C30 29 26 33.5 20.5 35.5 M23.500 23 C25 29 29 33.500 34.500 35.500" fill="none" stroke="#000" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+  </mask>
+  <path d="M11 27 H9 A5 5 0 0 1 4 22 V9 A5 5 0 0 1 9 4 H22 A5 5 0 0 1 27 9 V11" fill="none" stroke="#000" stroke-width="3" stroke-linecap="round"/>
+  <rect x="14" y="14" width="27" height="27" rx="6" fill="#000" mask="url(#m)"/>
 </svg>

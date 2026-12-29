@@ -11,7 +11,12 @@ import {
 import { environment } from "./environment";
 import { formatShortcut, recordKey, shortcutParts } from "./shortcut";
 
-const ACTIONS: ActionKey[] = ["panel", "captureTranslate", "captureText"];
+const ACTIONS: ActionKey[] = [
+  "panel",
+  "captureTranslate",
+  "inputTranslate",
+  "captureText",
+];
 
 /**
  * 修改快捷键窗口。窗口打开期间 Rust 侧已暂停全局快捷键，按什么都能录进来。

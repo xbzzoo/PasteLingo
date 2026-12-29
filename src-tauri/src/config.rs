@@ -61,16 +61,23 @@ impl Period {
 pub enum Action {
     Panel,
     CaptureTranslate,
+    InputTranslate,
     CaptureText,
 }
 
 impl Action {
-    pub const ALL: [Action; 3] = [Action::Panel, Action::CaptureTranslate, Action::CaptureText];
+    pub const ALL: [Action; 4] = [
+        Action::Panel,
+        Action::CaptureTranslate,
+        Action::InputTranslate,
+        Action::CaptureText,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
             Action::Panel => "打开剪贴板历史",
             Action::CaptureTranslate => "截图翻译",
+            Action::InputTranslate => "输入翻译",
             Action::CaptureText => "截图取字",
         }
     }
@@ -82,6 +89,7 @@ impl Action {
 pub struct Shortcuts {
     pub panel: String,
     pub capture_translate: String,
+    pub input_translate: String,
     pub capture_text: String,
 }
 
@@ -90,6 +98,7 @@ impl Shortcuts {
         match action {
             Action::Panel => &self.panel,
             Action::CaptureTranslate => &self.capture_translate,
+            Action::InputTranslate => &self.input_translate,
             Action::CaptureText => &self.capture_text,
         }
     }

@@ -7,7 +7,7 @@ use std::sync::{Mutex, MutexGuard};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::clipboard::UPDATED_EVENT;
+use crate::clipboard::{self, UPDATED_EVENT};
 use crate::config::Settings;
 use crate::core::language;
 use crate::db::Db;
@@ -21,6 +21,8 @@ const CHANGED_EVENT: &str = "session://changed";
 pub enum Phase {
     #[default]
     Recognizing,
+    /// 等用户在输入框里打字
+    Input,
     Translating,
     /// 有译文
     Translated,
@@ -36,6 +38,8 @@ pub struct Snapshot {
     /// 前端据此判断是不是新任务，丢弃乱序的旧状态
     pub version: u64,
     pub phase: Phase,
+    /// 原文是用户输入的，显示成输入框，可以改了再翻
+    pub editable: bool,
     pub original: String,
     pub translated: String,
     /// 译文由谁提供
@@ -105,6 +109,40 @@ pub fn open(app: &AppHandle, item_id: Option<String>, snapshot: Snapshot) -> any
     publish(app, &session.snapshot());
     popup::open(app)?;
     Ok(task)
+}
+
+/// 打开空的输入框。上次输入的内容由前端保留。
+pub fn open_input(app: &AppHandle) {
+    let snapshot = Snapshot {
+        phase: Phase::Input,
+        editable: true,
+        ..Snapshot::default()
+    };
+    if let Err(err) = open(app, None, snapshot) {
+        log::error!("open input failed: {err:#}");
+    }
+}
+
+/// 翻译输入框里的文字，和截图识别的一样进历史。小窗已经开着，只换内容。
+pub async fn submit_input(app: &AppHandle, text: &str) -> anyhow::Result<()> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Ok(());
+    }
+    let item_id = clipboard::save_text(app, text)?;
+    let session = app.state::<Session>();
+    let task = session.begin(
+        item_id.clone(),
+        Snapshot {
+            phase: Phase::Translating,
+            editable: true,
+            original: text.to_owned(),
+            ..Snapshot::default()
+        },
+    );
+    publish(app, &session.snapshot());
+    translate(app, task, item_id.as_deref(), text, true).await;
+    Ok(())
 }
 
 /// 更新小窗内容，返回任务是否仍然有效。

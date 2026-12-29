@@ -12,6 +12,7 @@ use super::{menu, panel};
 use crate::capture::{self, Mode};
 use crate::config::{Action, Settings, Shortcuts};
 use crate::platform::{Os, Platform};
+use crate::session;
 
 pub const WINDOW_LABEL: &str = "shortcut";
 
@@ -47,6 +48,7 @@ fn run(app: &AppHandle, action: Action) {
             }
         }
         Action::CaptureTranslate => capture::start(app, Mode::Translate),
+        Action::InputTranslate => session::open_input(app),
         Action::CaptureText => capture::start(app, Mode::Text),
     }
 }
@@ -189,7 +191,7 @@ pub fn open_window(app: &AppHandle) -> anyhow::Result<()> {
     unregister_all(app);
     let built = WebviewWindowBuilder::new(app, WINDOW_LABEL, WebviewUrl::App("index.html".into()))
         .title("修改快捷键")
-        .inner_size(440.0, 330.0)
+        .inner_size(440.0, 390.0)
         .resizable(false)
         .minimizable(false)
         .maximizable(false)

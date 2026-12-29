@@ -50,6 +50,7 @@ impl Platform for Windows {
             // Win+V 是系统自带的剪贴板历史；Ctrl+Alt 在部分键盘布局上等于 AltGr，也避开
             panel: "Alt+V".to_owned(),
             capture_translate: "Alt+Shift+S".to_owned(),
+            input_translate: "Alt+Shift+A".to_owned(),
             capture_text: "Alt+Shift+D".to_owned(),
         }
     }

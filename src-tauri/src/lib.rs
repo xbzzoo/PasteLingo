@@ -43,6 +43,8 @@ pub fn run() {
             commands::get_session,
             commands::translate_item,
             commands::translate_again,
+            commands::translate_input,
+            commands::read_clipboard_text,
             commands::copy_and_close,
             commands::copy_selection,
             commands::hide_popup,

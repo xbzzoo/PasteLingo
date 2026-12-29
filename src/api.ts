@@ -91,10 +91,13 @@ export interface Session {
   version: number;
   phase:
     | "recognizing"
+    | "input"
     | "translating"
     | "translated"
     | "recognized"
     | "failed";
+  /** 原文由用户输入，显示成输入框 */
+  editable: boolean;
   original: string;
   translated: string;
   engine: string;
@@ -104,6 +107,10 @@ export interface Session {
 
 export const getSession = () => invoke<Session>("get_session");
 export const translateAgain = () => invoke<void>("translate_again");
+export const translateInput = (text: string) =>
+  invoke<void>("translate_input", { text });
+export const readClipboardText = () =>
+  invoke<string>("read_clipboard_text");
 export const copyAndClose = (text: string) =>
   invoke<void>("copy_and_close", { text });
 export const copySelection = (text: string) =>
@@ -115,7 +122,11 @@ export const openScreenAccessSettings = () =>
   invoke<void>("open_screen_access_settings");
 
 /** 与 Rust `config::Shortcuts` 对应 */
-export type ActionKey = "panel" | "captureTranslate" | "captureText";
+export type ActionKey = 
+  | "panel"
+  | "captureTranslate"
+  | "inputTranslate"
+  | "captureText";
 export type Shortcuts = Record<ActionKey, string>;
 
 export interface ShortcutInfo {

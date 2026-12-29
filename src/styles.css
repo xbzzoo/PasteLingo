@@ -622,6 +622,29 @@ html[data-view="shortcut"] body {
   background: var(--card-bg);
 }
 
+.popup-input {
+  width: 100%;
+  max-height: 160px;
+  padding: 8px 10px;
+  overflow-y: auto;
+  resize: none;
+  border: none;
+  border-radius: 8px;
+  outline: none;
+  background: var(--chip-bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+  cursor: text;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.popup-input:focus {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+
 .popup-head {
   display: flex;
   align-items: center;

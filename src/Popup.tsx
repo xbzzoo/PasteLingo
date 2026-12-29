@@ -1,5 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   copyAndClose,
   copySelection,
@@ -10,12 +10,17 @@ import {
   resizePopup,
   type Session,
   translateAgain,
+  translateInput,
 } from "./api";
+import { handleEditingKey } from "./editing";
 import { primaryPressed } from "./environment";
 
 /** 翻译小窗。内容全部来自 Rust 的 Session，这里不保存业务状态 */
 export function Popup() {
   const [session, setSession] = useState<Session | null>(null);
+  /** 输入框里的文字。小窗关掉再打开仍在，误点别处不会丢 */
+  const [draft, setDraft] = useState("");
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -45,11 +50,49 @@ export function Popup() {
         ? session.original
         : "";
 
+  const editable = session?.editable ?? false;
+  /** 当前译文就是输入框里这段文字的译文 */
+  const upToDate = !!result && draft.trim() === session?.original;
+
+  // 每次按快捷键打开（phase 回到 input）都聚焦并全选，直接打字就能换掉上次的内容
+  const opened = session?.phase === "input" ? session.version : 0;
+  useEffect(() => {
+    if (opened) inputRef.current?.select();
+  }, [opened]);
+
+  // 窗口成为键盘焦点可能晚于页面渲染
+  useEffect(() => {
+    const focus = () => inputRef.current?.focus();
+    window.addEventListener("focus", focus);
+    return () => window.removeEventListener("focus", focus);
+  }, []);
+
+  // 输入框随内容长高，上限在 CSS 里
+  useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [draft, editable]);
+
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      // 输入法组字中，回车、esc 都归输入法。WebKit 确认候选的那下回车只能靠 229 认出来
+      if (event.isComposing || event.keyCode === 229) return;
+      const input = inputRef.current;
+      if (input && event.key === "Enter" && !upToDate) {
+        if (event.shiftKey) return; // 换行
+        void translateInput(draft);
+        event.preventDefault();
+        return;
+      }
+      if (input && handleEditingKey(event, input)) {
+        event.preventDefault();
+        return;
+      }
       if (event.key === "Escape") {
         void hidePopup();
-      } else if (event.key === "Enter" && result) {
+      } else if (event.key === "Enter" && !event.shiftKey && result) {
         void copyAndClose(result);
       } else if (primaryPressed(event) && event.key.toLowerCase() === "c") {
         // App 没有「编辑」菜单，系统不会自己处理复制
@@ -63,11 +106,26 @@ export function Popup() {
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [result]);
+  }, [result, draft, upToDate]);
 
   return (
     <div ref={rootRef} className="popup">
-      {session ? <Content session={session} result={result} /> : null}
+      {editable ? (
+        <textarea
+          ref={inputRef}
+          className="popup-input"
+          value={draft}
+          rows={2}
+          placeholder="输入要翻译的文字，回车翻译"
+          spellCheck={false}
+          autoCorrect="off"
+          autoFocus
+          onChange={(event) => setDraft(event.target.value)}
+        />
+      ) : null}
+      {session && session.phase !== "input" ? (
+        <Content session={session} result={result} />
+      ) : null}
     </div>
   );
 }
@@ -119,7 +177,7 @@ function Content({ session, result }: { session: Session; result: string }) {
           ) : null}
         </div>
       ) : null}
-      {session.original ? (
+      {session.original && !session.editable ? (
         <p className={phase === "recognized" ? "popup-result" : "popup-original"}>
           {session.original}
         </p>
@@ -133,6 +191,8 @@ function title(session: Session): string {
   switch (session.phase) {
     case "recognizing":
       return "正在识别文字";
+    case "input":
+      return "";
     case "translating":
       return session.engine ? `正在用${session.engine}翻译` : "正在翻译";
     case "translated":

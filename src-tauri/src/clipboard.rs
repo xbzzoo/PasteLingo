@@ -264,6 +264,13 @@ pub fn copy_text(text: &str) -> anyhow::Result<()> {
     write_as_self(|ctx| clip(ctx.set_text(text.to_owned())))
 }
 
+/// 剪贴板里的纯文本，没有就是空串。
+pub fn read_text() -> String {
+    ClipboardContext::new()
+        .and_then(|ctx| ctx.get_text())
+        .unwrap_or_default()
+}
+
 /// 把历史记录写回系统剪贴板。
 pub fn write_back(item: &StoredItem, images_dir: &Path) -> anyhow::Result<()> {
     write_as_self(|ctx| write_item(ctx, item, images_dir))

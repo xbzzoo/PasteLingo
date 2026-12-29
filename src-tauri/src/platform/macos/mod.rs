@@ -54,6 +54,7 @@ impl Platform for MacOs {
         Shortcuts {
             panel: "Shift+Cmd+V".to_owned(),
             capture_translate: "Alt+S".to_owned(),
+            input_translate: "Alt+A".to_owned(),
             capture_text: "Alt+D".to_owned(),
         }
     }

@@ -18,6 +18,7 @@ use crate::config::{Action, Config, Period, Settings};
 use crate::core::accelerator;
 use crate::db::{now_ms, Db};
 use crate::platform::{Autostart, Os, Platform};
+use crate::session;
 
 /// 显示范围变了，前端回到第一页重新加载。
 pub const SETTINGS_EVENT: &str = "settings://changed";
@@ -88,7 +89,7 @@ pub struct AppMenu {
     usage: MenuItem<Wry>,
     sound: CheckMenuItem<Wry>,
     show_tray: CheckMenuItem<Wry>,
-    /// 三个带快捷键的入口：打开面板、截图翻译、截图取字
+    /// 带快捷键的入口，与 `Action::ALL` 一一对应
     actions: Vec<(Action, MenuItem<Wry>)>,
     autostart: CheckMenuItem<Wry>,
 }
@@ -298,6 +299,7 @@ fn action_id(action: Action) -> &'static str {
     match action {
         Action::Panel => "open",
         Action::CaptureTranslate => "capture:translate",
+        Action::InputTranslate => "input:translate",
         Action::CaptureText => "capture:text",
     }
 }
@@ -320,6 +322,7 @@ fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
         }
         "capture:translate" => capture::start(app, Mode::Translate),
         "capture:text" => capture::start(app, Mode::Text),
+        "input:translate" => session::open_input(app),
         "quit" => app.exit(0),
         "sound" => {
             let config = app
